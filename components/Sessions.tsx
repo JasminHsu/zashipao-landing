@@ -49,6 +49,8 @@ export function Sessions({ sessions, loadError = false }: { sessions: HomeSessio
                 </div>
                 <SessionBookingAction
                   sessionId={new URL(session.bookingHref, 'http://localhost').searchParams.get('session') ?? ''}
+                  startsAt={session.startsAt}
+                  endsAt={session.endsAt}
                   full={full}
                   tasks=""
                 />
