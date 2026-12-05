@@ -6,7 +6,6 @@ import { formatSessionRange } from '@/lib/timeZone';
 import { displaySessionTitle } from '@/lib/sessionTitle';
 import { RoomPresence } from './RoomPresence';
 import { Logo } from './Logo';
-import { NicknameEditor } from './NicknameEditor';
 import { CameraPreview } from './CameraPreview';
 import { useTimeZone } from './TimeZoneProvider';
 type Waiting = { id: string; title: string; starts_at: string; ends_at: string; server_time: string; tasks: { id: number; title: string; completed: boolean }[] };
@@ -69,16 +68,17 @@ export function LiveWaitingRoom({ sessionId }: { sessionId: string }) {
       {data ? <>
         <h1 className="mt-3 text-3xl font-black">{displaySessionTitle(data.title)}</h1>
         <p className="mt-3 text-sm text-muted">{formatSessionRange(data.starts_at, data.ends_at, timeZone)}</p>
-        <p className="my-6 rounded-xl bg-forest-lt p-4 text-forest">{seconds > 0 ? `距離開場 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '場次進行中，確認鏡頭後即可加入，不需要等待。'}</p>
-        <NicknameEditor />
+        <div className="my-6 flex flex-col gap-3 rounded-xl bg-forest-lt p-4 text-forest sm:flex-row sm:items-center sm:justify-between">
+          <p>{seconds > 0 ? `距離開場 ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : '場次進行中'}</p>
+          {seconds === 0 ? <Link href={`/sessions/room/${sessionId}`} onClick={() => {
+            try { sessionStorage.setItem(`room-camera:${sessionId}`, JSON.stringify({ enabled: cameraEnabled, blur: blurEnabled, at: Date.now() })); } catch { /* Storage unavailable: join with camera off. */ }
+          }} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-terracotta px-6 py-3 font-bold text-white">進入房間</Link> : null}
+        </div>
         <CameraPreview key={sessionId} onEnabledChange={setCameraEnabled} onBlurChange={setBlurEnabled} />
-        {seconds === 0 ? <Link href={`/sessions/room/${sessionId}`} onClick={() => {
-          try { sessionStorage.setItem(`room-camera:${sessionId}`, JSON.stringify({ enabled: cameraEnabled, blur: blurEnabled, at: Date.now() })); } catch { /* Storage unavailable: join with camera off. */ }
-        }} className="mb-6 inline-flex rounded-full bg-terracotta px-6 py-3 font-bold text-white">進入房間</Link> : null}
         <RoomPresence sessionId={sessionId} />
         <h2 className="mb-3 font-bold">這場要完成的待辦</h2>
         <ul className="grid gap-2">{data.tasks.map(task => <li className="flex flex-wrap items-center gap-2 rounded-xl bg-cream p-3" key={task.id}>{task.completed ? <span className="rounded bg-forest px-2 py-1 text-xs font-bold text-white">已完成</span> : null}<span>{task.title}</span></li>)}</ul>
-        {!data.tasks.length ? <p className="text-muted">本場目前沒有待辦。</p> : null}
+        {!data.tasks.length ? <p className="text-muted">先前未勾選代辦事項</p> : null}
       </> : <div role="status"><p className="my-4">{message}</p><button onClick={() => setRetry(value => value + 1)} className="rounded-full border border-border px-4 py-2">重新確認</button></div>}
     </section>
   </div></main>;
