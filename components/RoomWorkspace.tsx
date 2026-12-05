@@ -15,8 +15,8 @@ export function RoomChatDock({ children }: { children: ReactNode }) {
 }
 
 
-export function RoomWorkspace({ title, timer, video, children, guidance, phaseLabel, roomKind, hostName, phase, phaseMinutes = [3, 47, 5], quickTest = false }: {
-  title: string; schedule: string; timer: string; video: ReactNode; children: ReactNode; guidance?: ReactNode; phaseLabel?: string; roomKind?: RoomKind; hostName?: string | null; phase?: RoomPhase; phaseMinutes?: number[]; quickTest?: boolean;
+export function RoomWorkspace({ title, timer, video, children, guidance, phaseLabel, roomKind, hostName, phase, phaseMinutes = [3, 47, 5], quickTest = false, hasTasks = true }: {
+  title: string; schedule: string; timer: string; video: ReactNode; children: ReactNode; guidance?: ReactNode; phaseLabel?: string; roomKind?: RoomKind; hostName?: string | null; phase?: RoomPhase; phaseMinutes?: number[]; quickTest?: boolean; hasTasks?: boolean;
 }) {
   const [controls, setControls] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -69,7 +69,15 @@ export function RoomWorkspace({ title, timer, video, children, guidance, phaseLa
           {(['tasks', 'chat'] as const).map(value => <button key={value} id={`room-tab-${value}`} role="tab" aria-selected={tab === value} aria-controls={`room-panel-${value}`} className={`min-h-11 flex-1 rounded-full px-3 text-sm font-bold ${tab === value ? 'bg-forest text-paper' : 'text-forest'}`} onClick={() => { setSeen(count); setTab(value); setMobileOpen(true); }}>{value === 'tasks' ? '待辦' : `聊天${unread ? ` · ${unread}` : ''}`}</button>)}
         </div>
         <button type="button" className="room-tools-close min-h-11 px-4 text-right text-sm text-forest lg:hidden" onClick={() => setMobileOpen(false)}>收合面板 ↓</button>
-        <div id="room-panel-tasks" role="tabpanel" aria-labelledby="room-tab-tasks" hidden={tab !== 'tasks'} className="min-h-0 flex-1 overflow-y-auto p-5"><p className="mb-4 text-xs text-muted">待辦只有你看得到</p>{children}</div>
+        <div id="room-panel-tasks" role="tabpanel" aria-labelledby="room-tab-tasks" hidden={tab !== 'tasks'} className="min-h-0 flex-1 overflow-y-auto p-5">
+          <div className="mb-5 rounded-lg bg-forest-lt p-3 text-forest">
+            <p className="text-sm font-bold">開始前，分享你這場的小目標</p>
+            <p className="mt-1 text-xs leading-6">在「本場聊天室」留一句：「這 50 分鐘，我想完成＿＿。」也可以開麥簡單說說，再靜音專注。不必分享私人細節。</p>
+            {hasTasks ? <p className="mt-1 text-xs leading-6">你的待辦不會自動公開給其他人。</p> : null}
+          </div>
+          {hasTasks ? <p className="mb-4 text-xs text-muted">待辦只有你看得到</p> : null}
+          {children}
+        </div>
         <div id="room-panel-chat" role="tabpanel" aria-labelledby="room-tab-chat" hidden={tab !== 'chat'} className="room-chat-slot min-h-0 flex-1 bg-paper" ref={setTarget}>
           <p className="chat-empty p-5 text-sm text-muted">聊天連線中…</p>
         </div>
