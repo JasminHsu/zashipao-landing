@@ -139,7 +139,7 @@ export function CreateGuidedRoom() {
   return <>
     <p className="mb-5 leading-7 text-muted">參加五場、每場累計至少 40 分鐘，就能開房邀請大家一起開始。每人最多 3 場尚未結束的自建房。</p>
     {error && !status?.eligible ? <div className="mb-4"><p role="alert" className="text-ink">{error}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-border px-4 text-forest" onClick={() => setRetry(value => value + 1)}>重新確認資格</button></div> : null}
-    {!status ? (!error ? <p role="status">正在確認資格…</p> : null) : !status.eligible ? <p className="rounded-lg border border-border p-5">目前已累積 {Math.min(5,status.qualifying_sessions)} / 5 場。{status.qualifying_sessions >= 5 ? '開房資格尚待系統開放。' : '繼續參與，你也能成為發起人。'}{Boolean(status.pending_sessions) && <span className="mt-2 block">另有出席紀錄待對帳；目前進度只計入已確認的場次。</span>}</p> : <form className="grid gap-5" onSubmit={async event => {
+    {!status ? (!error ? <p role="status">正在確認資格…</p> : null) : !status.eligible ? <p className="rounded-lg border border-border p-5">{status.qualifying_sessions >= 5 ? '正在確認你的開房資格。' : `再完成 ${5-Math.max(0,status.qualifying_sessions)} 場至少 40 分鐘的共做，就能開房。`}{Boolean(status.pending_sessions) && <span className="mt-2 block">另有出席紀錄正在確認中。</span>}</p> : <form className="grid gap-5" onSubmit={async event => {
       event.preventDefault(); if (lock.current) return;
       if (!/^\d{2}:(00|15|30|45)$/.test(startTime)) { setError('請選擇整點、15、30 或 45 分的開始時間。'); return; }
       const date = new Date(start);
