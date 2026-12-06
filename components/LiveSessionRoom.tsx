@@ -86,6 +86,7 @@ export function LiveSessionRoom({ sessionId }: { sessionId: string }) {
         phaseLabel={roomPhaseLabels[phase]}
         phaseMinutes={timing?.minutes}
         quickTest={timing?.quickTest}
+        hasTasks={room.tasks.length > 0}
         guidance={<RoomGuidance quickTest={timing?.quickTest} kind={room.room_kind ?? 'quiet'} phase={phase} hostName={room.host_name} hostFallback={!!room.host_fallback_reason} />}
         schedule={formatSessionRange(room.starts_at, room.ends_at, timeZone)}
         timer={`${Math.floor(phaseRemaining / 60)}:${String(phaseRemaining % 60).padStart(2,'0')}`}
@@ -109,7 +110,6 @@ export function LiveSessionRoom({ sessionId }: { sessionId: string }) {
           }}/><span className={task.completed ? 'min-w-0 break-words text-sm leading-6 text-muted line-through' : 'min-w-0 break-words text-sm leading-6'}>{task.title}</span>{busy === task.id ? <span role="status" className="text-xs text-muted">儲存中…</span> : null}
         </label>)}</div>
         {!room.tasks.length ? <p>先前未勾選代辦事項</p> : null}
-        <p className="mt-5 text-xs leading-6 text-muted">勾選後自動儲存</p>
       </RoomWorkspace> : !loading ? <Link href={`/sessions/waiting/${sessionId}`} className="text-forest underline">返回等候區</Link> : null}
     </section>
   </div></main>;
