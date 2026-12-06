@@ -20,7 +20,7 @@ export function CancelBookingButton({bookingId, disabled, started, onSaved}: {bo
     finally{lock.current=false;setBusy(false);}
   }
   return <>
-    <button type="button" disabled={disabled||started||busy} className="order-10 inline-flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-[#B43E2A] transition-colors hover:bg-terracotta-lt focus-visible:outline-terracotta disabled:opacity-40" onClick={()=>{setError('');dialog.current?.showModal();}}>
+    <button type="button" disabled={disabled||started||busy} className="order-10 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#B43E2A]/40 px-4 py-2 text-sm font-bold text-[#B43E2A] transition-colors hover:bg-terracotta-lt focus-visible:outline-terracotta disabled:opacity-40" onClick={()=>{setError('');dialog.current?.showModal();}}>
       <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 14l6 5M15 14l-6 5"/></svg>
       {started?'場次已開始／已結束':'取消預約'}
     </button>

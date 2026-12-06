@@ -103,7 +103,7 @@ export function MySessions() {
           <h2 className="text-xl font-bold">{session ? displaySessionTitle(session.title) : '場次已停止公開'}</h2>
           {createdByUser ? <span className="rounded bg-terracotta-lt px-2 py-1 text-xs font-bold text-terracotta">你開的</span> : null}
           <span className="inline-flex items-center gap-1 rounded bg-forest-lt px-2 py-1 text-xs font-bold text-forest"><svg aria-hidden="true" focusable="false" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>已預約</span>
-          <span className="text-sm text-muted">{counts[booking.session_id] ? `${counts[booking.session_id].booked_count}／${counts[booking.session_id].capacity} 人已報名` : '報名人數暫時無法載入'}</span>
+          <span className="ml-auto shrink-0 text-right text-sm text-muted">{counts[booking.session_id] ? `${counts[booking.session_id].booked_count}／${counts[booking.session_id].capacity} 人已報名` : '報名人數暫時無法載入'}</span>
         </div>
         {session ? <p className="mt-2 text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</p> : null}
         <div className="my-4 grid gap-2">{sync.loading ? <p>正在載入本場待辦…</p> : booking.booking_tasks.map(item => {
@@ -126,14 +126,14 @@ export function MySessions() {
             }}><svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m6 6 12 12M18 6 6 18" /></svg></button> : null}
           </div>;
         })}</div>
-        <BookingTaskPicker bookingId={booking.id} taskIds={booking.booking_tasks.map(item => Number(item.task_id))} disabled={!!busy || started} onSaved={load} />
+        {!started && <BookingTaskPicker bookingId={booking.id} taskIds={booking.booking_tasks.map(item => Number(item.task_id))} disabled={!!busy} onSaved={load} />}
         <div className="mb-4">
           {session && now !== null && now >= Date.parse(session.starts_at) - 300000 && now < Date.parse(session.ends_at) ? <Link href={`/sessions/waiting/${booking.session_id}`} className="inline-flex rounded-lg bg-forest px-5 py-3 text-sm font-bold text-white">{started ? '進入房間' : '進入等候區'}</Link> : <p className="text-xs text-light">{session && now !== null && now >= Date.parse(session.ends_at) ? '這場活動已結束。' : '等候區於活動開始前五分鐘開放。'}</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+        {!started && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
         {session?.creator_id === sync.userId ? (counts[booking.session_id] ? <CreatorSessionActions sessionId={booking.session_id} others={Math.max(0,counts[booking.session_id].booked_count-1)} hosted={session.room_kind==='hosted'} started={started} onSaved={load}/> : <p>載入人數後可管理場次。</p>) : <CancelBookingButton bookingId={booking.id} disabled={!!busy} started={started} onSaved={load}/>}
         {session && !started ? <AddToCalendar session={{ id: booking.session_id, ...session }} /> : null}
-        </div>
+        </div>}
       </article>;
     })}</div>
   </div></main>;
