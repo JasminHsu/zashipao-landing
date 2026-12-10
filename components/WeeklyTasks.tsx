@@ -335,7 +335,8 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           <span className="text-xs font-semibold text-light">{visibleGoals.length} 項</span>
         </button>
       </h2>
-      {sectionExpanded ? <div className="flex flex-wrap items-center justify-end gap-2">
+      {sectionExpanded ? <div className="flex items-center justify-end gap-2 max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1">
+        <span className="shrink-0 text-xs font-medium text-muted">檢視日期</span>
         <DateRangePicker maxDate={maxViewDate} maxDays={31} start={viewDate} end={viewEnd} onChange={(start, end) => {
           setError(''); changeViewDate(start); setRangeEnd(end); setRangeMode(start !== end);
         }} />
@@ -356,7 +357,7 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           });
           return next;
         });
-      }} label="全選目前期間未完成的重複待辦次數" taskIds={visibleGoals.flatMap(goal => periodTasks(goal.id)).filter(task => !task.completed && !task.archived).map(task => task.id)} />}</div>
+      }} label="全選目前期間未完成的重複待辦次數" taskIds={visibleGoals.flatMap(goal => periodTasks(goal.id).filter(task => (task.periodStart ?? task.occurrenceWeek ?? '9999') <= goalDate(goal))).filter(task => !task.completed && !task.archived).map(task => task.id)} />}</div>
       <div className="text-center">完成進度</div>
       <div className="text-center">操作</div>
     </div>
@@ -443,7 +444,7 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
         return next;
       });
 
-      const renderOccurrence = (task: (typeof occurrences)[number]) => (<div key={task.id} className={`border-t border-border px-2 py-3 first:border-t-0 ${task.completed ? 'bg-forest-lt/45' : task.archived ? 'bg-stone-100' : ''}`}>
+      const renderOccurrence = (task: (typeof occurrences)[number]) => (<div key={task.id} className={`border-t border-border px-2 py-1 first:border-t-0 ${task.completed ? 'bg-forest-lt/45' : task.archived ? 'bg-stone-100' : ''}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink">
               {!task.completed ? <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-cream focus-within:ring-2 focus-within:ring-forest/40"><input type="checkbox" checked={selection.ids.includes(task.id)}
@@ -460,12 +461,23 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
             {task.completed ? <button type="button" disabled={sync.loading || sync.saving || !!sync.error || busy} className="min-h-11 px-2 text-xs text-muted underline disabled:opacity-40" onClick={() => void setTasks(current => current.map(item => item.id === task.id ? { ...item, completed: false } : item))}>取消完成</button> : null}
           </div>
         </div>);
-      const groups = Array.from(occurrences.reduce((map, task) => {
-        const key = `${task.periodStart ?? task.occurrenceWeek}/${task.periodEnd ?? task.occurrenceWeek}`;
-        const group = map.get(key) ?? [];
-        group.push(task); map.set(key, group); return map;
-      }, new Map<string, typeof occurrences>()).entries());
-      const renderRows = (group: typeof occurrences) => [...group].sort((a, b) => taskGroupRank([a]) - taskGroupRank([b]) || displayNumber.get(a.id)! - displayNumber.get(b.id)!).map(renderOccurrence);
+      const renderRows = (items: typeof occurrences) => {
+        const periods = Array.from(items.reduce((map, task) => {
+          const key = `${task.periodStart ?? task.occurrenceWeek}/${task.periodEnd ?? task.occurrenceWeek}`;
+          const group = map.get(key) ?? [];
+          group.push(task); map.set(key, group); return map;
+        }, new Map<string, typeof occurrences>()).entries());
+        return periods.map(([key, group]) => <div key={key} className="border-t border-border first:border-t-0">
+          {periodCount > 1 && group.some(task => occurrenceLabel(task).startsWith('第 ')) ? <p className="px-3 pt-2 text-xs font-semibold text-muted">{dateRange(group[0].periodStart ?? group[0].occurrenceWeek, group[0].periodEnd ?? group[0].occurrenceWeek)}</p> : null}
+          {[...group].sort((a, b) => taskGroupRank([a]) - taskGroupRank([b]) || displayNumber.get(a.id)! - displayNumber.get(b.id)!).map(renderOccurrence)}
+        </div>);
+      };
+      const pendingRows = occurrences.filter(task => !task.completed && !task.archived && hasStarted(task));
+      const futureRows = occurrences.filter(task => !task.completed && !task.archived && !hasStarted(task));
+      const handledRows = occurrences.filter(task => task.completed || task.archived);
+      const renderGroupSummary = (label: string, items: typeof occurrences) => items.length ? (
+        <p className="border-t border-border px-3 py-2 text-sm text-muted first:border-t-0">{label} · {items.length} 次</p>
+      ) : null;
 
       return <article key={goal.id}
         onClick={canExpand ? event => {
@@ -476,7 +488,7 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
         className={`rounded-lg border border-border px-6 py-3 max-[900px]:px-3 ${canExpand ? 'cursor-pointer' : ''} ${allCompleted ? 'bg-forest-lt/45' : handled ? 'bg-stone-100' : 'bg-white'}`}>
         <div className={`grid min-h-[58px] ${overviewOnly ? "grid-cols-[minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[20px_32px_minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[32px_minmax(0,1fr)_auto]"} items-center gap-2`}>
           {!overviewOnly ? <div aria-hidden="true" className="max-[900px]:hidden" /> : null}
-          {overviewOnly ? null : occurrences.length === 1 && allCompleted ? <span aria-label="已完成" className="flex size-11 items-center justify-center justify-self-center text-lg text-forest">✓</span> : occurrences.length === 1 ? <label className="flex size-11 items-center justify-center justify-self-center rounded-lg hover:bg-cream"><input type="checkbox" aria-label={`選取：${goal.title}`} checked={selection.ids.includes(occurrences[0].id)} disabled={allCompleted || !!occurrences[0].archived || selection.disabled} onChange={() => selection.toggle(occurrences[0].id)} className="size-5 accent-forest" /></label> : <button type="button" disabled={occurrences.length === 0} aria-expanded={expanded} aria-label={`${expanded ? '收起' : '展開'}${goal.title}的每次待辦`} onClick={toggleExpanded} className="inline-flex size-11 justify-self-center items-center justify-center rounded-lg transition-colors hover:bg-cream focus-visible:outline-terracotta disabled:opacity-30">
+          {overviewOnly ? null : occurrences.length === 1 && allCompleted ? <span aria-label="已完成" className="flex size-11 items-center justify-center justify-self-center text-lg text-forest">✓</span> : occurrences.length === 1 ? <label className="flex size-11 items-center justify-center justify-self-center rounded-lg hover:bg-cream"><input type="checkbox" aria-label={`選取：${goal.title}`} checked={selection.ids.includes(occurrences[0].id)} disabled={allCompleted || !!occurrences[0].archived || !hasStarted(occurrences[0]) || selection.disabled} onChange={() => selection.toggle(occurrences[0].id)} className="size-5 accent-forest" /></label> : <button type="button" disabled={occurrences.length === 0} aria-expanded={expanded} aria-label={`${expanded ? '收起' : '展開'}${goal.title}的每次待辦`} onClick={toggleExpanded} className="inline-flex size-11 justify-self-center items-center justify-center rounded-lg transition-colors hover:bg-cream focus-visible:outline-terracotta disabled:opacity-30">
             <svg className={`size-4 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </button>}
           <div className={`flex min-w-0 items-center gap-2 max-[900px]:col-span-2 ${overviewOnly ? "pl-16" : "pl-9"} max-[900px]:pl-0`}>
@@ -499,10 +511,11 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
         </div>
         {cycleEnded && allCompleted && !canArchive ? <p className={`mt-1 text-xs text-muted ${overviewOnly ? "ml-16 max-[900px]:ml-0" : "ml-[104px] max-[900px]:ml-10"}`}>其他期尚有 {cycleTasks.filter(task => !task.completed).length} 次未完成，全部完成後可封存。</p> : null}
         {!overviewOnly && occurrences.length === 1 ? <div className="ml-[104px] max-[900px]:ml-10">{occurrences[0].id >= 0 ? <TaskSessionBadge taskId={occurrences[0].id} inline /> : null}</div> : null}
-        {expanded && canExpand ? <div data-recurring-children className="mt-2 ml-[104px] cursor-auto border-y border-border max-[900px]:ml-10">{periodCount > 1 ? groups.map(([key, group]) => <div key={key} className="border-t border-border first:border-t-0">
-          {group.length > 1 ? <p className="px-3 pt-3 text-xs font-semibold text-muted">{dateRange(group[0].periodStart ?? group[0].occurrenceWeek, group[0].periodEnd ?? group[0].occurrenceWeek)}</p> : null}
-          {renderRows(group)}
-        </div>) : renderRows(occurrences)}</div> : null}
+        {expanded && canExpand ? <div data-recurring-children className="mt-2 ml-[104px] cursor-auto border-y border-border max-[900px]:ml-10">
+          {renderRows(pendingRows)}
+          {renderGroupSummary('尚未開始', futureRows)}
+          {renderGroupSummary('已處理', handledRows)}
+        </div> : null}
       </article>;
     })}{visibleGoals.length === 0 && ready ? <p className="p-4 text-sm text-muted">目前沒有符合日期的重複待辦。</p> : null}</div>
     </div> : null}
