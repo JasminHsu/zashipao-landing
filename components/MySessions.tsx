@@ -83,18 +83,24 @@ export function MySessions() {
     {sync.error ? <TaskSyncStatus /> : null}
     <div className="grid gap-4">{shown.map(booking => {
       const session = booking.sessions;
-      if (view === 'past') return <article id={booking.id} key={booking.id} className="scroll-mt-8 rounded-lg border border-border bg-paper p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-xl font-bold">{session ? displaySessionTitle(session.title) : '過往場次'}</h2>{session ? <p className="mt-2 text-sm text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</p> : null}</div>
-        <button
-          aria-expanded={opened === booking.id}
-          aria-label={opened === booking.id ? '收起成果' : '展開成果'}
-          title={opened === booking.id ? '收起成果' : '展開成果'}
-          onClick={() => setOpened(opened === booking.id ? null : booking.id)}
-          className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted transition-colors hover:bg-cream hover:text-ink"
-        >
-          <svg aria-hidden="true" className={`size-5 transition-transform ${opened === booking.id ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6" /></svg>
-        </button></div>
-        {opened === booking.id ? <div className="mt-6 border-t border-border pt-6"><SessionResult sessionId={booking.session_id} showSessionHeading={false} /></div> : null}
+      if (view === 'past') return <article id={booking.id} key={booking.id} className="scroll-mt-8 overflow-hidden rounded-lg border border-border bg-paper">
+        <h2>
+          <button type="button"
+            aria-expanded={opened === booking.id}
+            aria-controls={`session-result-${booking.id}`}
+            onClick={() => setOpened(opened === booking.id ? null : booking.id)}
+            className="flex w-full items-center justify-between gap-4 p-6 text-left transition-colors hover:bg-cream focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-forest"
+          >
+            <span className="min-w-0">
+              <span className="block break-words text-xl font-bold">{session ? displaySessionTitle(session.title) : '過往場次'}</span>
+              {session ? <span className="mt-2 block text-sm font-normal text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</span> : null}
+            </span>
+            <svg aria-hidden="true" className={`size-5 shrink-0 text-muted transition-transform motion-reduce:transition-none ${opened === booking.id ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+        </h2>
+        <div id={`session-result-${booking.id}`} hidden={opened !== booking.id}>
+          {opened === booking.id ? <div className="mx-6 border-t border-border py-6"><SessionResult sessionId={booking.session_id} showSessionHeading={false} /></div> : null}
+        </div>
       </article>;
       const started = !session || (now !== null && Date.parse(session.starts_at) <= now);
       const createdByUser = session?.creator_id === sync.userId;
