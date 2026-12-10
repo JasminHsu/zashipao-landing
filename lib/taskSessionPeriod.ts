@@ -6,7 +6,7 @@ export function matchesTaskPeriods(startsAt: string, periods: TaskPeriod[]) {
   if (!Number.isFinite(instant.getTime())) return false;
   return periods.every(period => {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: period.timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(instant);
-    return day >= period.start && day <= period.end;
+    return day >= period.start;
   });
 }
 export async function loadTaskPeriods(tasks: Task[], userId: string): Promise<TaskPeriod[]> {

@@ -8,13 +8,13 @@ test('daily period uses task timezone and inclusive local dates',()=>{
  assert.equal(matches('2026-12-15T07:59:00Z',[period]),false);
  assert.equal(matches('2026-12-15T08:00:00Z',[period]),true);
  assert.equal(matches('2026-12-16T07:59:00Z',[period]),true);
- assert.equal(matches('2026-12-16T08:00:00Z',[period]),false);
+ assert.equal(matches('2026-12-16T08:00:00Z',[period]),true);
 });
-test('weekly and monthly periods accept only dates inside both boundaries',()=>{
+test('weekly and monthly tasks allow makeup sessions after their end',()=>{
  for(const end of ['2026-12-21','2027-01-14']) {
  const p={...period,end};
  assert.equal(matches('2026-12-15T12:00:00Z',[p]),true);
- assert.equal(matches('2027-02-01T12:00:00Z',[p]),false);
+ assert.equal(matches('2027-02-01T12:00:00Z',[p]),true);
  }
 });
 test('batch requires all periods while one-time tasks impose no date restriction',()=>{

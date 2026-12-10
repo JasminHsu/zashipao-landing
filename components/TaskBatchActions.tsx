@@ -96,7 +96,7 @@ export function useTaskSelection(eligibleIds: number[], scope: string) {
       if (result.error) throw result.error;
       setNotice(`已將 ${ids.length} 項待辦加入這場`); setSelected([]); dialog.current?.close();
       window.dispatchEvent(new Event('zashipao-bookings-updated'));
-    } catch (e) { setError((e as { message?: string }).message === 'TASK_OUTSIDE_PERIOD' ? '場次日期不符合待辦期間，請重新選擇。' : (e as { message?: string }).message === 'SESSION_STARTED' ? '這場已開始，請重新選擇場次。' : (e as { message?: string }).message === 'INVALID_TASKS' ? '選取的待辦狀態已變更，請關閉視窗後重新選取。' : '加入未確認成功，請重新載入後確認。'); }
+    } catch (e) { setError((e as { message?: string }).message === 'TASK_OUTSIDE_PERIOD' ? '場次早於待辦開始日，請選擇當天或之後的場次。' : (e as { message?: string }).message === 'SESSION_STARTED' ? '這場已開始，請重新選擇場次。' : (e as { message?: string }).message === 'INVALID_TASKS' ? '選取的待辦狀態已變更，請關閉視窗後重新選取。' : '加入未確認成功，請重新載入後確認。'); }
     finally { setPending(false); }
   }
   useEffect(() => { setSelected([]); setUndoIds([]); }, [scope, sync.userId]);
@@ -208,13 +208,13 @@ export function useTaskSelection(eligibleIds: number[], scope: string) {
     <dialog ref={dialog} onCancel={event => { if (pending) event.preventDefault(); }} className="w-[calc(100%-2rem)] max-w-lg rounded-xl border border-border bg-paper p-5 text-ink shadow-xl backdrop:bg-black/35">
       <h2 className="text-xl font-bold">加入哪一場？</h2>
       <p className="mt-2 text-sm text-muted">已選 {ids.length} 項待辦 · 尚未開始的預約</p>
-      {loading ? <p role="status" className="my-4">載入中…</p> : !error && !bookings.length ? <div className="my-5"><p className="mb-3">{recurringIds.length ? '這段期間尚無符合所有選取待辦的已預約場次；不同日期的待辦請分開安排。' : '目前沒有可加入的預約。'}</p><button type="button" disabled={disabled} className="min-h-11 font-bold text-forest underline disabled:opacity-40" onClick={() => void goToSessions()}>去預約場次 →</button></div> : null}
+      {loading ? <p role="status" className="my-4">載入中…</p> : !error && !bookings.length ? <div className="my-5"><p className="mb-3">{recurringIds.length ? '目前沒有可加入的已預約場次。過期待辦可以安排到之後的場次補做；場次不能早於所選待辦的開始日。' : '目前沒有可加入的預約。'}</p><button type="button" disabled={disabled} className="min-h-11 font-bold text-forest underline disabled:opacity-40" onClick={() => void goToSessions()}>去預約場次 →</button></div> : null}
       <div className="my-4 max-h-72 space-y-2 overflow-auto">{!loading && bookings.map(booking => <label key={booking.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3">
         <input type="radio" name="batch-booking" value={booking.id} checked={choice === booking.id} disabled={pending} onChange={() => setChoice(booking.id)} className="accent-forest" />
         <span><span className="flex flex-wrap items-center gap-2"><strong>{booking.sessions?.title}</strong><span className="rounded bg-forest-lt px-2 py-0.5 text-xs font-semibold text-forest">{booking.sessions?.room_kind === 'hosted' ? '主持房' : '安靜房'}</span></span><span className="block text-sm text-muted">{new Date(booking.sessions!.starts_at).toLocaleString('zh-TW')}</span></span>
       </label>)}</div>
       {error ? <p role="alert" className="my-3 text-sm text-terracotta">{error}</p> : null}
-      <div className="flex justify-end gap-2"><button type="button" disabled={pending} onClick={() => dialog.current?.close()} className="min-h-11 rounded-lg border border-border px-4">取消</button><button type="button" disabled={disabled || loading || !choice || !ids.length} onClick={() => void addToBooking()} className="min-h-11 rounded-lg bg-forest px-4 font-bold text-white disabled:opacity-40">{pending ? '加入中…' : `加入這場（${ids.length} 項）`}</button></div>
+      <div className="flex justify-end gap-2"><button type="button" disabled={pending} onClick={() => dialog.current?.close()} className="min-h-11 rounded-lg border border-border px-4">取消</button>{bookings.length > 0 ? <button type="button" disabled={disabled || loading || !choice || !ids.length} onClick={() => void addToBooking()} className="min-h-11 rounded-lg bg-forest px-4 font-bold text-white disabled:opacity-40">{pending ? '加入中…' : `加入這場（${ids.length} 項）`}</button> : null}</div>
     </dialog>
   </>;
   function toggleAll(targets: number[]) {

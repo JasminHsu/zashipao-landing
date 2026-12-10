@@ -35,3 +35,7 @@
 ### 2026-12-08 場次期間限制
 
 已在本機連線專案 `fzwybliiubkynnjlvsmm` 透過 SQL Editor 套用 `202612080001_booking_task_period.sql`。未變更 staging。重複待辦的場次開始時間以循環時區換算，必須落在子項目起訖日內；一次性待辦不受此限制。批次安排與更換場次先篩選，資料庫 trigger 防止其他入口繞過；既有連結未修改。
+
+### 2026-12-09 過期待辦補做
+
+`202612090001_allow_overdue_task_booking.sql` 已透過 SQL Editor 套用至本機連線的 fzwybliiubkynnjlvsmm，回傳 Success；未改 staging。前後端均只限制場次不得早於待辦期別開始日，允許期別結束後補做，原期別不變。完成統計仍依實際完成時間計算。前端期間測試 4 項與 TypeScript 檢查通過；新增資料庫回歸案例，本次未執行隔離資料庫測試。

@@ -70,7 +70,12 @@ const fs = require('node:fs'), assert = require('node:assert/strict');
   const validSession = (await q("insert into sessions(starts_at) values($1::date+interval '12 hours') returning id",[periodTask.period_start])).rows[0].id;
   const validBooking = (await q('insert into bookings(user_id,session_id) values($1,$2) returning id',[user,validSession])).rows[0].id;
   await q('insert into booking_tasks values($1,$2,$3)',[validBooking,user,taskId]);
-  console.log('PASS booking period boundaries');
+  await db.exec(fs.readFileSync('supabase/migrations/202612090001_allow_overdue_task_booking.sql','utf8'));
+  await q('insert into booking_tasks values($1,$2,$3)',[outsideBooking,user,taskId]);
+  const earlySession = (await q("insert into sessions(starts_at) values($1::date-interval '1 day') returning id",[periodTask.period_start])).rows[0].id;
+  const earlyBooking = (await q('insert into bookings(user_id,session_id) values($1,$2) returning id',[user,earlySession])).rows[0].id;
+  await assert.rejects(() => q('insert into booking_tasks values($1,$2,$3)',[earlyBooking,user,taskId]),/TASK_OUTSIDE_PERIOD/);
+  console.log('PASS makeup booking allowed after period end, pre-start booking rejected');
   console.log('PASS current-only generation, skip/restore, assignment removal, immutable history, deferred rules, rollover, stop, ownership and atomic completion');
  } finally { await db.close(); }
 })().catch(e => { console.error(e); process.exitCode=1; });

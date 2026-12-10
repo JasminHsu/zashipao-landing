@@ -1,6 +1,6 @@
 export function bookingError(message: string) {
   const errors: Record<string, string> = {
-    TASK_OUTSIDE_PERIOD: '場次日期不在重複待辦的期間內，請更換場次或分開安排不同日期的待辦。',
+    TASK_OUTSIDE_PERIOD: '場次不能早於待辦開始日，請選擇開始日當天或之後的場次。',
     AUTH_REQUIRED: '請先登入後再預約。', SESSION_NOT_FOUND: '找不到這場活動。',
     SESSION_CLOSED: '這場已結束或停止開放，請選其他場次。',
     SESSION_FULL: '這場剛剛額滿了，請選擇其他場次。', ALREADY_BOOKED: '你已預約這場，請到「已預約場次」查看。',
