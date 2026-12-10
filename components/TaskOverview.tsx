@@ -58,7 +58,13 @@ export function TaskOverview() {
         <span className="mt-1 block whitespace-nowrap text-muted">{label}</span>
       </button>)}
     </div>
-    <dialog ref={dialog} aria-labelledby={titleId} className="w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-border bg-paper p-5 text-ink shadow-xl backdrop:bg-black/35">
+    <dialog ref={dialog} aria-labelledby={titleId} onClick={event => {
+      if (event.target !== event.currentTarget) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+        event.currentTarget.close();
+      }
+    }} className="w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-border bg-paper p-5 text-ink shadow-xl backdrop:bg-black/35">
       <div className="flex items-center justify-between gap-3"><h2 id={titleId} className="text-xl font-bold">{labels[selected]}</h2><button type="button" onClick={() => dialog.current?.close()} className="rounded-lg px-3 py-2 text-muted hover:bg-cream" aria-label="關閉明細">✕</button></div>
       <p className="mt-1 text-sm text-muted">{selected === 0 ? data.today : `${data.days[0]} ～ ${data.days[6]}`} · {zone.timeZone}</p>
       <div className="mt-5 max-h-[60vh] overflow-y-auto">

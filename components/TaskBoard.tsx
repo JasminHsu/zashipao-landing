@@ -103,6 +103,8 @@ export function TaskBoard() {
   const [creatingRecurring, setCreatingRecurring] = useState(false);
   const [createError, setCreateError] = useState("");
   const [weeklyRefresh, setWeeklyRefresh] = useState(0);
+  const [deletingArchived, setDeletingArchived] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
   const [deadline, setDeadline] = useState(defaultDate(7));
   const [showDetails, setShowDetails] = useState(false);
   const [showOneTime, setShowOneTime] = useState(true);
@@ -193,6 +195,25 @@ export function TaskBoard() {
     if (!task || !await deleteConfirmation.confirm(`確定刪除「${task.title}」？\n此動作無法復原。`)) return;
     setTasks((current) => current.filter((task) => task.id !== taskId));
     if (editingId === taskId) setEditingId(null);
+  }
+
+  async function deleteArchivedCycle(task: Task) {
+    const goalId = task.recurringGoalId ?? task.weeklyGoalId;
+    if (!goalId || deletingArchived || !taskSync.userId || taskSync.loading || taskSync.saving || taskSync.error) return;
+    if (!await deleteConfirmation.confirm(`刪除「${task.title}」的整個循環及所有紀錄？\n\n這會刪除所有期數的待辦，並從已安排的場次中移除。場次與預約不會被刪除。此動作無法復原。`, { title: '刪除整個循環', confirm: '刪除整個循環' })) return;
+    setDeletingArchived(true);
+    setArchiveError('');
+    try {
+      const { error } = await browserAuth().rpc('delete_recurring_goal', { p_goal_id: goalId });
+      if (error) throw error;
+      await taskSync.reload();
+      setWeeklyRefresh(value => value + 1);
+      window.dispatchEvent(new Event('zashipao-bookings-updated'));
+    } catch {
+      setArchiveError('刪除未確認成功，請重新載入確認後再試。');
+    } finally {
+      setDeletingArchived(false);
+    }
   }
 
   function startEditing(task: Task) {
@@ -612,6 +633,7 @@ export function TaskBoard() {
           </button>
           {showArchive ? (
             <div id="archived-task-list" className="mt-3 space-y-2">
+              {archiveError ? <p role="alert" className="text-sm text-terracotta">{archiveError}</p> : null}
               {archivedTasks.length ? (
                 archivedGroups.map((group) => {
                   const task = group[0];
@@ -627,18 +649,20 @@ export function TaskBoard() {
                       <button
                         className="rounded-full border border-border px-3 py-1.5 text-xs font-bold text-muted hover:border-muted hover:text-ink"
                         type="button"
+                        disabled={deletingArchived}
                         onClick={() => { if (recurring) { void setTasks(current => current.map(item => ids.has(item.id) ? { ...item, archived: false } : item)); } else restoreTask(task.id); }}
                       >
                         還原
                       </button>
-                      {!recurring ? <button
+                      <button
+                        disabled={deletingArchived}
                         className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[#FCEBEB] hover:text-[#E24B4A] focus-visible:outline-terracotta"
                         type="button"
-                        aria-label={`刪除 ${task.title}`} title="刪除"
-                          onClick={() => deleteTask(task.id)}
+                        aria-label={recurring ? `刪除整個循環：${task.title}` : `刪除 ${task.title}`} title={recurring ? "刪除整個循環" : "刪除"}
+                          onClick={() => recurring ? void deleteArchivedCycle(task) : void deleteTask(task.id)}
                       >
                         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
-                      </button> : null}
+                      </button>
                     </div>
                   </div>
                 ); })
