@@ -16,7 +16,7 @@ function publish(patch: Partial<State>) {
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const columns = '*';
 function fromRow(row: Record<string, unknown>): Task {
-  return { recurringGoalId: row.recurring_goal_id ? String(row.recurring_goal_id) : undefined, periodStart: row.period_start ? String(row.period_start) : undefined, periodEnd: row.period_end ? String(row.period_end) : undefined, completedAt: row.completed_at ? String(row.completed_at) : undefined,
+  return { skippedAt: row.skipped_at ? String(row.skipped_at) : undefined, recurringGoalId: row.recurring_goal_id ? String(row.recurring_goal_id) : undefined, periodStart: row.period_start ? String(row.period_start) : undefined, periodEnd: row.period_end ? String(row.period_end) : undefined, completedAt: row.completed_at ? String(row.completed_at) : undefined,
     weeklyGoalId: row.weekly_goal_id ? String(row.weekly_goal_id) : undefined, occurrenceWeek: row.occurrence_week ? String(row.occurrence_week) : undefined, occurrenceNumber: row.occurrence_number ? Number(row.occurrence_number) : undefined, id: Number(row.id), title: String(row.title), deadline: row.deadline ? String(row.deadline) : '',
     firstNoticed: String(row.first_noticed), completed: Boolean(row.completed), archived: Boolean(row.archived),
     priority: Boolean(row.priority), note: row.note ? String(row.note) : undefined,
@@ -89,9 +89,16 @@ async function updateTasks(update: SetStateAction<Task[]>): Promise<boolean> {
         return JSON.stringify(nextRest) === JSON.stringify(oldRest) && task.completed !== old.completed;
       });
       if (completionOnly) {
-        for (const task of changed) {
-          const { error } = await browserAuth().rpc('set_task_completion', { p_task_id: task.id, p_completed: !!task.completed });
+        // One transaction prevents partial batch completion.
+        const completed = !!changed[0].completed;
+        if (changed.some(task => !!task.completed !== completed)) throw new Error('Mixed completion states');
+        if (changed.length === 1) {
+          const { error } = await browserAuth().rpc('set_task_completion', { p_task_id: changed[0].id, p_completed: completed });
           if (error) throw error;
+        } else {
+          const { data, error } = await browserAuth().from('tasks').update({ completed })
+            .eq('user_id', userId).in('id', changed.map(task => task.id)).select('id');
+          if (error || data?.length !== changed.length) throw error ?? new Error('Incomplete completion');
         }
       } else {
         const { data, error } = await browserAuth().from('tasks').upsert(changed.map(task => toRow(task, userId)), { onConflict: 'user_id,id' }).select('id');
