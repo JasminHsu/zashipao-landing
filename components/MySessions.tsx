@@ -6,21 +6,23 @@ import { bookingError } from '@/lib/bookingErrors';
 import { formatSessionRange } from '@/lib/timeZone';
 import { displaySessionTitle } from '@/lib/sessionTitle';
 import { useSharedTasks } from './useSharedTasks';
-import { Logo } from './Logo';
+import { ProductHeader } from './ProductHeader';
 import { BookingTaskPicker } from './BookingTaskPicker';
 import { BookedTaskContent } from './BookedTaskContent';
 import { TaskSyncStatus } from './TaskSyncStatus';
-import { AccountMenu } from './AccountMenu';
 import { AddToCalendar } from './AddToCalendar';
 import { SessionResult } from './SessionResult';
+import { CancelBookingButton } from './CancelBookingButton';
+import { CreatorSessionActions } from './CreatorSessionActions';
 import { useTimeZone } from './TimeZoneProvider';
 
-type Booking = { session_results: { finished_at?: string | null } | null; id: string; session_id: string; sessions: { title: string; starts_at: string; ends_at: string } | null; booking_tasks: { task_id: number }[] };
+type Booking = { session_results: { finished_at?: string | null } | null; id: string; session_id: string; sessions: { creator_id: string | null; room_kind: string; title: string; starts_at: string; ends_at: string } | null; booking_tasks: { task_id: number }[] };
 export function MySessions() {
   const { timeZone } = useTimeZone();
   const [tasks, , sync] = useSharedTasks();
   const request = useRef(0);
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [counts, setCounts] = useState<Record<string, { booked_count: number; capacity: number }>>({});
   const [owner, setOwner] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,9 +40,12 @@ export function MySessions() {
     setLoading(true); setError('');
     if (!sync.userId) { setBookings([]); setOwner(null); setLoading(false); return; }
     try {
-      const { data, error } = await browserAuth().from('bookings').select('id,session_id,sessions(title,starts_at,ends_at),session_results(*),booking_tasks(task_id)').eq('user_id', sync.userId).order('created_at', { ascending: false });
+      const { data, error } = await browserAuth().from('bookings').select('id,session_id,sessions(title,starts_at,ends_at,creator_id,room_kind),session_results(*),booking_tasks(task_id)').eq('user_id', sync.userId).order('created_at', { ascending: false });
       if (token !== request.current) return;
       if (error) throw error;
+      const countResult = await browserAuth().rpc('my_session_counts');
+      if (token !== request.current) return;
+      setCounts(countResult.error ? {} : Object.fromEntries((countResult.data ?? []).map((row: { session_id: string; booked_count: number; capacity: number }) => [row.session_id, row])));
       setBookings(data as unknown as Booking[]); setOwner(sync.userId);
     } catch { if (token === request.current) setError('無法讀取預約，請稍後重試。'); }
     finally { if (token === request.current) setLoading(false); }
@@ -48,21 +53,15 @@ export function MySessions() {
   useEffect(() => { void load(); window.addEventListener('focus', load); window.addEventListener('zashipao-bookings-updated', load); return () => { ++request.current; window.removeEventListener('focus', load); window.removeEventListener('zashipao-bookings-updated', load); }; }, [load]);
   const visible = owner === sync.userId ? bookings : [];
   const ended = (booking: Booking) => !!booking.session_results?.finished_at || !!booking.sessions && now !== null && Date.parse(booking.sessions.ends_at) <= now;
-  const upcoming = visible.filter(booking => !ended(booking));
+  const upcoming = visible.filter(booking => !ended(booking)).sort((a, b) => {
+    const startA = Date.parse(a.sessions?.starts_at ?? '');
+    const startB = Date.parse(b.sessions?.starts_at ?? '');
+    return (Number.isFinite(startA) ? startA : Infinity) - (Number.isFinite(startB) ? startB : Infinity) || a.id.localeCompare(b.id);
+  });
   const past = visible.filter(ended).sort((a, b) => Date.parse(b.session_results?.finished_at ?? b.sessions?.ends_at ?? '') - Date.parse(a.session_results?.finished_at ?? a.sessions?.ends_at ?? ''));
   const shown = view === 'past' ? past : upcoming;
   return <main className="min-h-screen bg-paper">
-    <header className="border-b border-border bg-paper/95">
-      <div className="mx-auto grid max-w-7xl grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-3 px-[5%] py-3 max-[900px]:grid-cols-[1fr_auto]">
-        <Logo />
-        <nav aria-label="主要導覽" className="flex items-center justify-end gap-2 text-sm max-[900px]:order-3 max-[900px]:col-span-2 max-[900px]:justify-start max-[900px]:overflow-x-auto">
-          <Link href="/my-sessions" aria-current="page" className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-terracotta-lt px-4 py-0 font-bold text-terracotta">已預約場次</Link>
-          <Link href="/sessions" className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-4 py-0 text-muted hover:bg-cream hover:text-ink">可預約場次</Link>
-          <Link href="/tasks" className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-4 py-0 text-muted hover:bg-cream hover:text-ink">我的待辦清單</Link>
-        </nav>
-        <div className="justify-self-end"><AccountMenu /></div>
-      </div>
-    </header>
+    <ProductHeader active="/my-sessions" />
     <div className="mx-auto max-w-5xl px-[5%] py-10 max-[640px]:py-7">
     <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
       <div><h1 className="text-4xl font-black max-[640px]:text-3xl">已預約場次</h1>
@@ -84,24 +83,33 @@ export function MySessions() {
     {sync.error ? <TaskSyncStatus /> : null}
     <div className="grid gap-4">{shown.map(booking => {
       const session = booking.sessions;
-      if (view === 'past') return <article id={booking.id} key={booking.id} className="scroll-mt-8 rounded-lg border border-border bg-paper p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-xl font-bold">{session ? displaySessionTitle(session.title) : '過往場次'}</h2>{session ? <p className="mt-2 text-sm text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</p> : null}</div>
-        <button
-          aria-expanded={opened === booking.id}
-          aria-label={opened === booking.id ? '收起成果' : '展開成果'}
-          title={opened === booking.id ? '收起成果' : '展開成果'}
-          onClick={() => setOpened(opened === booking.id ? null : booking.id)}
-          className="flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-muted transition-colors hover:bg-cream hover:text-ink"
-        >
-          <svg aria-hidden="true" className={`size-5 transition-transform ${opened === booking.id ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6" /></svg>
-        </button></div>
-        {opened === booking.id ? <div className="mt-6 border-t border-border pt-6"><SessionResult sessionId={booking.session_id} showSessionHeading={false} /></div> : null}
+      if (view === 'past') return <article id={booking.id} key={booking.id} className="scroll-mt-8 overflow-hidden rounded-lg border border-border bg-paper">
+        <h2>
+          <button type="button"
+            aria-expanded={opened === booking.id}
+            aria-controls={`session-result-${booking.id}`}
+            onClick={() => setOpened(opened === booking.id ? null : booking.id)}
+            className="flex w-full items-center justify-between gap-4 p-6 text-left transition-colors hover:bg-cream focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-forest"
+          >
+            <span className="min-w-0">
+              <span className="block break-words text-xl font-bold">{session ? displaySessionTitle(session.title) : '過往場次'}</span>
+              {session ? <span className="mt-2 block text-sm font-normal text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</span> : null}
+            </span>
+            <svg aria-hidden="true" className={`size-5 shrink-0 text-muted transition-transform motion-reduce:transition-none ${opened === booking.id ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+        </h2>
+        <div id={`session-result-${booking.id}`} hidden={opened !== booking.id}>
+          {opened === booking.id ? <div className="mx-6 border-t border-border py-6"><SessionResult sessionId={booking.session_id} showSessionHeading={false} /></div> : null}
+        </div>
       </article>;
       const started = !session || (now !== null && Date.parse(session.starts_at) <= now);
+      const createdByUser = session?.creator_id === sync.userId;
       return <article id={booking.id} key={booking.id} className="scroll-mt-8 rounded-lg border border-border bg-paper p-6">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-xl font-bold">{session ? displaySessionTitle(session.title) : '場次已停止公開'}</h2>
-          <span className="rounded bg-forest-lt px-2 py-1 text-xs font-bold text-forest">已預約</span>
+          {createdByUser ? <span className="rounded bg-terracotta-lt px-2 py-1 text-xs font-bold text-terracotta">你開的</span> : null}
+          <span className="inline-flex items-center gap-1 rounded bg-forest-lt px-2 py-1 text-xs font-bold text-forest"><svg aria-hidden="true" focusable="false" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>已預約</span>
+          <span className="ml-auto shrink-0 text-right text-sm text-muted">{counts[booking.session_id] ? `${counts[booking.session_id].booked_count}／${counts[booking.session_id].capacity} 人已報名` : '報名人數暫時無法載入'}</span>
         </div>
         {session ? <p className="mt-2 text-muted">{formatSessionRange(session.starts_at, session.ends_at, timeZone)}</p> : null}
         <div className="my-4 grid gap-2">{sync.loading ? <p>正在載入本場待辦…</p> : booking.booking_tasks.map(item => {
@@ -110,7 +118,6 @@ export function MySessions() {
             {task ? <BookedTaskContent task={task} disabled={!!busy} /> : <span>待辦已移除</span>}
             {!started ? <button type="button" disabled={!!busy || sync.loading || sync.saving || !!sync.error} title="從本場移除" className="flex size-11 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-white hover:text-terracotta disabled:opacity-40" aria-label={`從本場移除${task?.title ?? '待辦'}`} onClick={async () => {
               const remaining = booking.booking_tasks.filter(other => Number(other.task_id) !== Number(item.task_id)).map(other => Number(other.task_id));
-              if (!remaining.length) { setError('本場至少需要一件待辦，請先用「安排本場待辦」加入其他項目，或取消整場預約。'); return; }
               if (!window.confirm(`將「${task?.title ?? '這件待辦'}」移出本場？原本的待辦會保留。`)) return;
               setBusy(booking.id); setError('');
               try {
@@ -125,26 +132,14 @@ export function MySessions() {
             }}><svg aria-hidden="true" className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m6 6 12 12M18 6 6 18" /></svg></button> : null}
           </div>;
         })}</div>
-        <BookingTaskPicker bookingId={booking.id} taskIds={booking.booking_tasks.map(item => Number(item.task_id))} disabled={!!busy || started} onSaved={load} />
+        {!started && <BookingTaskPicker bookingId={booking.id} taskIds={booking.booking_tasks.map(item => Number(item.task_id))} disabled={!!busy} onSaved={load} />}
         <div className="mb-4">
           {session && now !== null && now >= Date.parse(session.starts_at) - 300000 && now < Date.parse(session.ends_at) ? <Link href={`/sessions/waiting/${booking.session_id}`} className="inline-flex rounded-lg bg-forest px-5 py-3 text-sm font-bold text-white">{started ? '進入房間' : '進入等候區'}</Link> : <p className="text-xs text-light">{session && now !== null && now >= Date.parse(session.ends_at) ? '這場活動已結束。' : '等候區於活動開始前五分鐘開放。'}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
-        <button disabled={!!busy || started} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-bold text-muted disabled:opacity-40" onClick={async () => {
-          if (!window.confirm('確定取消這場預約？待辦事項會保留。')) return;
-          setBusy(booking.id); setError('');
-          try {
-            const { error } = await browserAuth().rpc('cancel_booking', { p_booking_id: booking.id });
-            if (error) throw error;
-            await load();
-          } catch (e) { setError(bookingError((e as { message?: string })?.message ?? '')); }
-          finally { setBusy(null); }
-        }}>
-          <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 11h18M9 15l6 6M15 15l-6 6"/></svg>
-          {busy === booking.id ? '取消中…' : started ? '場次已開始／已結束' : '取消預約'}
-        </button>
+        {!started && <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+        {session?.creator_id === sync.userId ? (counts[booking.session_id] ? <CreatorSessionActions sessionId={booking.session_id} others={Math.max(0,counts[booking.session_id].booked_count-1)} hosted={session.room_kind==='hosted'} started={started} onSaved={load}/> : <p>載入人數後可管理場次。</p>) : <CancelBookingButton bookingId={booking.id} disabled={!!busy} started={started} onSaved={load}/>}
         {session && !started ? <AddToCalendar session={{ id: booking.session_id, ...session }} /> : null}
-        </div>
+        </div>}
       </article>;
     })}</div>
   </div></main>;

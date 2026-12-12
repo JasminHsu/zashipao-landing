@@ -1,18 +1,30 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useDeleteConfirmation } from './useDeleteConfirmation';
+import { useTaskSelection, TaskSelectAll } from './TaskBatchActions';
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSharedTasks } from "./useSharedTasks";
 import type { Task } from "./taskStore";
 import { TaskSyncStatus } from "./TaskSyncStatus";
-import { Logo } from "./Logo";
+import { ProductHeader } from './ProductHeader';
 import { browserAuth } from "@/lib/supabase/browser";
+import { TaskOverview } from './TaskOverview';
 import { WeeklyTasks } from "./WeeklyTasks";
 import { TaskSessionBadge } from "./TaskSessionBadge";
 
 type TaskStatus = "overdue" | "urgent" | "open";
 type RecurrenceUnit = "day" | "week" | "month";
+
+function openDatePicker(event: React.MouseEvent<HTMLInputElement>) {
+  const input = event.currentTarget;
+  if (input.disabled || input.readOnly) return;
+  try {
+    input.showPicker?.();
+  } catch {
+    // Keep native date entry available where opening the picker is unsupported.
+    input.focus();
+  }
+}
 
 function localDate(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -23,23 +35,20 @@ function calendarDay(value: string) {
   return Date.UTC(year, month - 1, day) / 86400000;
 }
 
-const statusStyle: Record<TaskStatus, { label: string; className: string; rowClass: string; sort: number }> = {
+const statusStyle: Record<TaskStatus, { label: string; className: string; sort: number }> = {
   overdue: {
     label: "已過期",
     className: "bg-[#FCEBEB] text-[#E24B4A]",
-    rowClass: "border-l-[#E24B4A]",
     sort: 1
   },
   urgent: {
     label: "快到期",
     className: "bg-terracotta-lt text-terracotta",
-    rowClass: "border-l-terracotta",
     sort: 2
   },
   open: {
     label: "",
     className: "",
-    rowClass: "border-l-border-d",
     sort: 3
   }
 };
@@ -71,7 +80,6 @@ function formatDeadline(deadline: string) {
 }
 
 export function TaskBoard() {
-  const router = useRouter();
   const [today, setToday] = useState(localDate);
   useEffect(() => {
     const refresh = () => setToday(localDate());
@@ -82,25 +90,24 @@ export function TaskBoard() {
       window.removeEventListener("focus", refresh);
     };
   }, []);
-  const [undoIds, setUndoIds] = useState<number[]>([]);
-  useEffect(() => {
-    if (!undoIds.length) return;
-    const timer = window.setTimeout(() => setUndoIds([]), 8000);
-    return () => window.clearTimeout(timer);
-  }, [undoIds]);
-  const [bookingIds, setBookingIds] = useState<number[]>([]);
+  const deleteConfirmation = useDeleteConfirmation();
   const [tasks, setTasks, taskSync] = useSharedTasks();
   const [title, setTitle] = useState("");
   const [taskKind, setTaskKind] = useState("once");
   const [recurrenceUnit, setRecurrenceUnit] = useState<RecurrenceUnit>("week");
   const [recurrenceInterval, setRecurrenceInterval] = useState(1);
   const [recurrenceTarget, setRecurrenceTarget] = useState(3);
+  const [recurrenceEnd, setRecurrenceEnd] = useState('');
+  const [hasRecurrenceEnd, setHasRecurrenceEnd] = useState(false);
   const [recurrenceStart, setRecurrenceStart] = useState(localDate);
   const [creatingRecurring, setCreatingRecurring] = useState(false);
   const [createError, setCreateError] = useState("");
   const [weeklyRefresh, setWeeklyRefresh] = useState(0);
+  const [deletingArchived, setDeletingArchived] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
   const [deadline, setDeadline] = useState(defaultDate(7));
   const [showDetails, setShowDetails] = useState(false);
+  const [showOneTime, setShowOneTime] = useState(true);
   const [showArchive, setShowArchive] = useState(false);
   const [note, setNote] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -112,7 +119,16 @@ export function TaskBoard() {
   const [sortNotice, setSortNotice] = useState("");
 
   const activeTasks = tasks.filter((task) => !task.archived && !task.recurringGoalId && !task.weeklyGoalId);
-  const archivedTasks = tasks.filter((task) => task.archived);
+  const selection = useTaskSelection(tasks.filter(task => !task.completed && !task.archived).map(task => task.id), 'all');
+  const archivedTasks = tasks.filter((task) => task.archived && !((task.recurringGoalId || task.weeklyGoalId) && !task.completed));
+  const archivedGroups = Array.from(archivedTasks.reduce((groups, task) => {
+    const goal = task.recurringGoalId ?? task.weeklyGoalId;
+    const key = goal ? `cycle:${goal}` : `once:${task.id}`;
+    const group = groups.get(key) ?? [];
+    group.push(task); groups.set(key, group);
+    return groups;
+  }, new Map<string, Task[]>()).values());
+
 
   const sortedTasks = useMemo(
     () =>
@@ -130,8 +146,6 @@ export function TaskBoard() {
   );
 
   const unfinishedTasks = activeTasks.filter((task) => !task.completed);
-  const selectedCount = unfinishedTasks.filter(task => bookingIds.includes(task.id)).length;
-  const allSelected = unfinishedTasks.length > 0 && selectedCount === unfinishedTasks.length;
   const orderedUnfinished = sortedTasks.filter(task => !task.completed);
 
   async function moveTask(sourceId: number, targetId: number) {
@@ -152,8 +166,6 @@ export function TaskBoard() {
       setSortNotice("排序儲存失敗，請重試。");
     }
   }
-  const overdueCount = unfinishedTasks.filter(task => getTaskStatus(task) === "overdue").length;
-  const urgentCount = unfinishedTasks.filter(task => getTaskStatus(task) === "urgent").length;
   function togglePriority(taskId: number) {
     setTasks(current => current.map(task => task.id === taskId ? { ...task, priority: !task.priority } : task));
   }
@@ -178,12 +190,30 @@ export function TaskBoard() {
     );
   }
 
-  function deleteTask(taskId: number) {
+  async function deleteTask(taskId: number) {
     const task = tasks.find(item => item.id === taskId);
-    if (!task || !window.confirm(`確定刪除「${task.title}」？`)) return;
-    setBookingIds(current => current.filter(id => id !== taskId));
+    if (!task || !await deleteConfirmation.confirm(`確定刪除「${task.title}」？\n此動作無法復原。`)) return;
     setTasks((current) => current.filter((task) => task.id !== taskId));
     if (editingId === taskId) setEditingId(null);
+  }
+
+  async function deleteArchivedCycle(task: Task) {
+    const goalId = task.recurringGoalId ?? task.weeklyGoalId;
+    if (!goalId || deletingArchived || !taskSync.userId || taskSync.loading || taskSync.saving || taskSync.error) return;
+    if (!await deleteConfirmation.confirm(`刪除「${task.title}」的整個循環及所有紀錄？\n\n這會刪除所有期數的待辦，並從已安排的場次中移除。場次與預約不會被刪除。此動作無法復原。`, { title: '刪除整個循環', confirm: '刪除整個循環' })) return;
+    setDeletingArchived(true);
+    setArchiveError('');
+    try {
+      const { error } = await browserAuth().rpc('delete_recurring_goal', { p_goal_id: goalId });
+      if (error) throw error;
+      await taskSync.reload();
+      setWeeklyRefresh(value => value + 1);
+      window.dispatchEvent(new Event('zashipao-bookings-updated'));
+    } catch {
+      setArchiveError('刪除未確認成功，請重新載入確認後再試。');
+    } finally {
+      setDeletingArchived(false);
+    }
   }
 
   function startEditing(task: Task) {
@@ -227,7 +257,7 @@ export function TaskBoard() {
           p_interval_count: recurrenceInterval,
           p_target_count: recurrenceTarget,
           p_starts_on: recurrenceStart,
-          p_ends_on: null,
+          p_ends_on: hasRecurrenceEnd ? recurrenceEnd : null,
           p_time_zone: timeZone
         });
         if (error) throw error;
@@ -256,22 +286,7 @@ export function TaskBoard() {
 
   return (
     <main className="min-h-screen bg-paper">
-      <header className="sticky top-0 z-40 border-b border-border bg-paper/95 backdrop-blur-xl">
-        <div className="mx-auto flex min-h-[62px] max-w-7xl flex-wrap items-center justify-between gap-3 px-[5%] py-3">
-          <Logo />
-          <nav aria-label="主要導覽" className="flex min-w-0 items-center gap-2 text-sm max-[640px]:w-full max-[640px]:overflow-x-auto max-[640px]:pb-1 [&>a]:shrink-0 [&>a]:whitespace-nowrap [&>a]:min-h-11">
-            <Link className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-border px-4 py-0 font-semibold text-muted no-underline hover:bg-cream" href="/my-sessions">
-              已預約場次
-            </Link>
-            <Link className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg border border-border px-4 py-0 font-semibold text-muted no-underline hover:bg-cream" href="/sessions">
-              可預約場次
-            </Link>
-            <Link className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg bg-terracotta-lt px-4 py-0 font-bold text-terracotta no-underline" href="/tasks">
-              我的待辦清單
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <ProductHeader active="/tasks" />
 
       <div className="mx-auto max-w-6xl px-[5%] py-8 pb-40">
         <section className="mb-5">
@@ -282,21 +297,7 @@ export function TaskBoard() {
                 把一直卡著的小事先放進來。預約場次時，可以直接從這裡挑今天要處理哪幾件。
               </p>
             </div>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center text-sm max-[760px]:grid-cols-3">
-              <div className="rounded-lg border border-border bg-cream px-4 py-3">
-                <div className="text-2xl font-black text-terracotta">{unfinishedTasks.length}</div>
-                <div className="text-light">未完成</div>
-              </div>
-              <div className="rounded-lg border border-border bg-cream px-4 py-3">
-                <div className="text-2xl font-black text-[#E24B4A]">{overdueCount}</div>
-                <div className="text-light">已過期</div>
-              </div>
-              <div className="rounded-lg border border-border bg-cream px-4 py-3">
-                <div className="text-2xl font-black text-terracotta">{urgentCount}</div>
-                <div className="text-light">快到期</div>
-                <div className="text-xs text-light">今天起 3 天內</div>
-              </div>
-            </div>
+            <TaskOverview />
           </div>
         </section>
 
@@ -327,8 +328,8 @@ export function TaskBoard() {
             {taskKind === "once" ? <label className="block">
               <span className="mb-1 block text-xs font-bold text-muted">預計完成日</span>
               <input
-                className="h-12 w-full rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta"
-                type="date"
+                className="cursor-pointer h-12 w-full rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta"
+                type="date" onClick={openDatePicker}
                 value={deadline}
                 onChange={(event) => setDeadline(event.target.value)}
                 aria-label="預計完成日"
@@ -396,14 +397,18 @@ export function TaskBoard() {
                 <label className="block">
                   <span className="mb-1 block text-xs font-bold text-muted">開始日期</span>
                   <input
-                    type="date"
+                    type="date" onClick={openDatePicker}
                     min={localDate()}
                     value={recurrenceStart}
                     disabled={creatingRecurring}
                     onChange={event => { setRecurrenceStart(event.target.value || localDate()); setCreateError(""); }}
-                    className="h-12 w-full rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm text-ink outline-none focus:border-terracotta"
+                    className="cursor-pointer h-12 w-full rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm text-ink outline-none focus:border-terracotta"
                   />
                 </label>
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+                <label className="flex items-center gap-2">結束<select value={hasRecurrenceEnd ? 'date' : 'never'} onChange={e => setHasRecurrenceEnd(e.target.value === 'date')} className="min-h-11 rounded-lg border border-border bg-cream px-3"><option value="never">持續重複</option><option value="date">指定日期</option></select></label>
+                {hasRecurrenceEnd ? <input aria-label="重複結束日期" type="date" onClick={openDatePicker} required min={recurrenceStart} value={recurrenceEnd} onChange={e => setRecurrenceEnd(e.target.value)} className="cursor-pointer min-h-11 rounded-lg border border-border bg-cream px-3" /> : null}
               </div>
               <div className="mt-3 flex justify-end">
                 <button
@@ -438,55 +443,30 @@ export function TaskBoard() {
           </button> : null}
           {createError && <p role="alert" className="mt-3 text-sm text-terracotta">{createError}</p>}
         </form>
-        <WeeklyTasks refreshKey={weeklyRefresh} />
+        {selection.actions}
+        <WeeklyTasks refreshKey={weeklyRefresh} selection={selection} />
 
-        {bookingIds.some(id => unfinishedTasks.some(t => t.id === id)) ? (
-          <div className="fixed bottom-4 left-1/2 z-40 flex w-[min(760px,94vw)] -translate-x-1/2 flex-wrap items-center justify-center gap-3 rounded-lg border border-border bg-paper p-4 shadow-lift" role="region" aria-label="已選待辦操作">
-            <span className="text-sm font-bold">已選 {bookingIds.filter(id => unfinishedTasks.some(t => t.id === id)).length} 件</span>
-            <button type="button" className="rounded-lg bg-forest px-4 py-2 text-sm font-bold text-white" onClick={async () => {
-              const ids = bookingIds.filter(id => unfinishedTasks.some(t => t.id === id));
-              if (!await setTasks(current => current.map(task => ids.includes(task.id) ? { ...task, completed: true } : task))) return;
-              setUndoIds(ids); setBookingIds([]);
-            }}>標記完成</button>
-            <button type="button" className="rounded-lg bg-terracotta px-4 py-2 text-sm font-bold text-ink" onClick={() => {
-              const ids = bookingIds.filter(id => unfinishedTasks.some(t => t.id === id));
-              router.push('/sessions?tasks=' + ids.join(','));
-            }}>選擇場次（已選 {bookingIds.filter(id => unfinishedTasks.some(t => t.id === id)).length} 件）</button>
-            <button type="button" className="px-3 py-2 text-sm text-muted" onClick={() => setBookingIds([])}>取消選取</button>
-          </div>
-        ) : null}
-        {undoIds.length > 0 ? <div role="status" className="fixed bottom-28 left-1/2 z-40 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-ink px-5 py-3 text-sm text-white">
-          已完成 {undoIds.length} 件
-          <button type="button" className="font-bold underline" onClick={async () => {
-            if (!await setTasks(current => current.map(task => undoIds.includes(task.id) ? { ...task, completed: false } : task))) return;
-            setUndoIds([]);
-          }}>復原</button>
-        </div> : null}
-        <p className="mb-3 text-sm text-muted">勾選事項後，可批次標記完成或選擇場次。拖曳左側把手調整順序。</p>
-        <p role="status" className="sr-only">{sortNotice}</p>
-        <section className="overflow-hidden rounded-lg border border-border bg-paper">
-          <div className="grid grid-cols-[24px_44px_minmax(0,1fr)_140px_96px] items-center gap-3 border-l-4 border-l-transparent border-b border-border bg-cream-d px-4 py-3 text-xs font-bold uppercase tracking-normal text-muted max-[900px]:grid-cols-[24px_44px_minmax(0,1fr)_auto] max-[900px]:gap-2">
-            <div />
-            <label className="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 text-xs font-bold text-muted">
-          <input
-            type="checkbox"
-            className="size-5 cursor-pointer accent-forest disabled:cursor-default"
-            checked={allSelected}
-            ref={element => {
-              if (element) element.indeterminate = selectedCount > 0 && !allSelected;
-            }}
-            disabled={unfinishedTasks.length === 0}
-            onChange={() => setBookingIds(allSelected ? [] : unfinishedTasks.map(task => task.id))}
-          />
-          <span>全選</span>
-        </label>
-            <div>事項</div>
-            <div className="max-[900px]:hidden">預計完成</div>
-            <div />
+        <section data-task-selection-area aria-label="一次性待辦" className="mt-6">
+          <h2 className="mb-3">
+            <button type="button" aria-expanded={showOneTime} aria-controls="one-time-task-list" onClick={() => setShowOneTime(current => !current)} className="inline-flex min-h-10 items-center gap-2 rounded-md text-xl font-black text-ink focus-visible:outline-terracotta">
+              <svg className={`size-4 shrink-0 text-muted transition-transform ${showOneTime ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              <span>一次性待辦</span>
+              <span className="text-xs font-semibold text-light">{activeTasks.length} 項</span>
+            </button>
+          </h2>
+          <p role="status" className="sr-only">{sortNotice}</p>
+
+          {showOneTime ? <div id="one-time-task-list">
+
+          <div className="grid min-h-12 grid-cols-[20px_32px_minmax(0,1fr)_140px_196px] items-center gap-2 rounded-lg border border-border bg-cream-d/60 px-6 py-0.5 max-[900px]:px-3 text-xs font-medium text-muted max-[900px]:grid-cols-[minmax(0,1fr)_auto_auto]">
+            <div className="max-[900px]:hidden" />
+            <div className="col-span-2 pl-1.5 max-[900px]:col-span-1"><TaskSelectAll selection={selection} taskIds={activeTasks.filter(task => !task.completed).map(task => task.id)} label="全選未完成的一次性待辦" /></div>
+            <div className="text-center">日期</div>
+            <div className="text-center">操作</div>
           </div>
 
-          <div className="divide-y divide-border">
-            {!taskSync.loading && !taskSync.error && tasks.length === 0 ? <p className="p-6 text-sm text-muted">還沒有待辦，先新增一件想完成的事。</p> : null}
+          <div className="mt-2 space-y-2">
+            {!taskSync.loading && !taskSync.error && activeTasks.length === 0 ? <p className="rounded-lg border border-border bg-cream p-6 text-sm text-muted">還沒有一次性待辦。</p> : null}
             {sortedTasks.map((task) => {
               const status = statusStyle[getTaskStatus(task)];
               const isEditing = editingId === task.id;
@@ -505,8 +485,8 @@ export function TaskBoard() {
                     if (!taskSync.saving && !taskSync.loading && !taskSync.error && draggedId !== null && !task.completed && !isEditing) moveTask(draggedId, task.id);
                     setDraggedId(null); setDropId(null);
                   }}
-                  className={`border-l-4 px-4 py-3 transition-colors hover:bg-cream/70 ${dropId === task.id ? "ring-2 ring-inset ring-terracotta" : ""} ${draggedId === task.id ? "opacity-50" : ""} ${
-                    task.completed ? "border-l-forest bg-forest-lt/45" : `bg-white ${status.rowClass}`
+                  className={`rounded-lg border border-border px-6 py-3 max-[900px]:px-3 transition-colors ${dropId === task.id ? "ring-2 ring-inset ring-terracotta" : ""} ${draggedId === task.id ? "opacity-50" : ""} ${
+                    task.completed ? "bg-forest-lt/45" : "bg-white hover:border-border-d"
                   }`}
                   key={task.id}
                 >
@@ -518,8 +498,8 @@ export function TaskBoard() {
                         onChange={(event) => setEditTitle(event.target.value)}
                       />
                       <input
-                        className="min-h-11 rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta"
-                        type="date"
+                        className="cursor-pointer min-h-11 rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta"
+                        type="date" onClick={openDatePicker}
                         value={editDeadline}
                         onChange={(event) => setEditDeadline(event.target.value)}
                         aria-label="修改預計完成日"
@@ -540,10 +520,10 @@ export function TaskBoard() {
                       />
                     </form>
                   ) : (
-                    <div className="grid min-h-[58px] grid-cols-[24px_44px_minmax(0,1fr)_140px_96px] items-center gap-3 max-[900px]:grid-cols-[24px_44px_minmax(0,1fr)_auto] max-[900px]:gap-2">
+                    <div className="grid min-h-[58px] grid-cols-[20px_32px_minmax(0,1fr)_140px_196px] items-center gap-2 max-[900px]:grid-cols-[32px_minmax(0,1fr)_auto] max-[900px]:gap-2">
                       {!task.completed ? (
                         <button type="button" draggable aria-label={`拖曳排序：${task.title}，可用鍵盤上下鍵調整`} title="拖曳調整順序"
-                          className="flex h-10 w-6 cursor-grab items-center justify-center rounded text-xl text-light hover:text-muted focus-visible:outline-terracotta active:cursor-grabbing"
+                          className="flex h-10 w-5 cursor-grab items-center justify-center rounded text-xl text-light hover:text-muted focus-visible:outline-terracotta active:cursor-grabbing max-[900px]:hidden"
                           onDragStart={event => { setDraggedId(task.id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(task.id)); }}
                           onDragEnd={() => { setDraggedId(null); setDropId(null); }}
                           onKeyDown={event => {
@@ -553,20 +533,20 @@ export function TaskBoard() {
                             const target = orderedUnfinished[index + (event.key === "ArrowUp" ? -1 : 1)];
                             if (target) moveTask(task.id, target.id);
                           }}>⠿</button>
-                      ) : <div />}
-                      <label className="flex min-h-11 cursor-pointer items-center justify-center text-xs text-muted">
-                        <input type="checkbox" className="size-5 cursor-pointer accent-forest"
-                          disabled={!!task.completed}
-                          checked={!task.completed && bookingIds.includes(task.id)} onChange={() => setBookingIds(current => current.includes(task.id) ? current.filter(id => id !== task.id) : [...current, task.id])}
-                          aria-label={`選取 ${task.title}`} />
-                      </label>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                      ) : <div className="max-[900px]:hidden" />}
+                      {task.completed ? <span className="justify-self-center text-forest" aria-label="已完成">✓</span> : <label className="flex size-11 cursor-pointer items-center justify-center justify-self-center rounded-lg transition-colors hover:bg-cream focus-within:ring-2 focus-within:ring-forest/40"><input
+                        type="checkbox" checked={selection.ids.includes(task.id)}
+                        aria-label={`選取：${task.title}`} disabled={selection.disabled}
+                        onChange={() => selection.toggle(task.id)}
+                        className="size-5 cursor-pointer justify-self-center rounded border-border-d accent-forest disabled:opacity-50"
+                      /></label>}
+                      <div className="flex min-w-0 items-center gap-2 max-[900px]:col-span-2">
                           {!task.completed ? <button type="button" onClick={() => togglePriority(task.id)}
                             aria-label={`${task.priority ? "取消優先" : "標記優先"}：${task.title}`} title={task.priority ? "取消優先" : "標記為優先"}
                             className={`inline-flex size-7 shrink-0 items-center justify-center rounded text-xl leading-none transition-colors focus-visible:outline-terracotta ${task.priority ? "text-[#D49A18]" : "text-border-d hover:bg-cream hover:text-[#D49A18]"}`}>
                             <span aria-hidden="true">{task.priority ? "★" : "☆"}</span>
-                          </button> : null}
+                          </button> : <span aria-hidden="true" className="size-7 shrink-0" />}
+                        <div className="min-w-0 flex-1">
                           <div
                             className={`break-words text-[.95rem] font-bold leading-relaxed ${task.completed ? "text-forest line-through" : ""}`}
                             title={task.title}
@@ -576,7 +556,6 @@ export function TaskBoard() {
                             </span> : null}
                             {task.title}
                           </div>
-                        </div>
                         {!task.completed && task.note ? (
                           <div
                             className="mt-0.5 truncate text-xs leading-relaxed text-light"
@@ -586,16 +565,18 @@ export function TaskBoard() {
                           </div>
                         ) : null}
                         <TaskSessionBadge taskId={task.id} />
+                        </div>
                       </div>
-                      <div className="text-sm font-semibold text-muted max-[900px]:col-start-3">
-                        {task.completed ? "完成" : task.deadline ? (
+                      <div className="justify-self-center text-center text-sm font-semibold text-muted max-[900px]:col-start-2 max-[900px]:row-start-2 max-[900px]:justify-self-start max-[900px]:text-left">
+                        {!task.completed ? task.deadline ? (
                           <>
+                            <span className="mb-0.5 hidden text-[.68rem] font-bold text-light max-[900px]:block">日期</span>
                             <time dateTime={task.deadline}>{task.deadline.replaceAll("-", "/")}</time>
                             <div className={`mt-1 text-xs ${status.label === "已過期" ? "font-bold text-[#E24B4A]" : "font-normal text-light"}`}>{formatDeadline(task.deadline)}</div>
                           </>
-                        ) : "未設定期限"}
+                        ) : <><span className="mb-0.5 hidden text-[.68rem] font-bold text-light max-[900px]:block">日期</span>未設定期限</> : null}
                       </div>
-                      <div className="flex flex-wrap justify-end gap-1 max-[900px]:col-span-4 max-[900px]:justify-end">
+                      <div className="flex items-center justify-center gap-1 max-[900px]:col-start-2 max-[900px]:col-span-2 max-[900px]:row-start-3 max-[900px]:justify-self-end">
                         {task.completed ? (
                           <>
                           <button type="button" className="px-2 text-xs text-muted underline" onClick={() => toggleComplete(task.id)}>取消完成</button>
@@ -608,22 +589,25 @@ export function TaskBoard() {
                           </button>
                           </>
                         ) : (
-                          <button
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-cream hover:text-ink focus-visible:outline-terracotta"
-                            type="button"
-                            aria-label={`編輯 ${task.title}`} title="編輯"
-                            onClick={() => startEditing(task)}
-                          >
-                            <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z M13 6l5 5" /></svg>
-                          </button>
+                          <>
+                            <button type="button" disabled={selection.disabled} onClick={() => void selection.completeOne(task.id)} aria-label={`標記完成：${task.title}`} className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2 text-sm font-bold text-forest transition-colors hover:bg-forest-lt focus-visible:outline-forest disabled:opacity-40">✓ 完成</button>
+                            <button
+                              className="inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:text-forest focus-visible:outline-terracotta"
+                              type="button"
+                              aria-label={`編輯 ${task.title}`} title="編輯"
+                              onClick={() => startEditing(task)}
+                            >
+                              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6Z M13 6l5 5" /></svg>
+                            </button>
+                          </>
                         )}
                         <button
-                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[#FCEBEB] hover:text-[#E24B4A] focus-visible:outline-terracotta"
+                          className="inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[#FCEBEB] hover:text-[#E24B4A] focus-visible:outline-terracotta"
                           type="button"
                           aria-label={`刪除 ${task.title}`} title="刪除"
                           onClick={() => deleteTask(task.id)}
                         >
-                          <svg className="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
+                          <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
                         </button>
                       </div>
                     </div>
@@ -632,52 +616,64 @@ export function TaskBoard() {
               );
             })}
           </div>
+          </div> : null}
         </section>
 
-        <section className="mt-4 rounded-2xl border-[1.5px] border-border bg-white">
+        <section data-task-selection-area aria-label="封存" className="mt-7">
           <button
-            className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-bold text-muted"
+            className="inline-flex min-h-10 items-center gap-2 rounded-md text-xl font-black text-ink focus-visible:outline-terracotta"
             type="button"
+            aria-expanded={showArchive}
+            aria-controls="archived-task-list"
             onClick={() => setShowArchive((current) => !current)}
           >
-            <span>已完成 / 封存 ({archivedTasks.length})</span>
-            <span>{showArchive ? "收起" : "展開"}</span>
+            <svg className={`size-4 shrink-0 text-muted transition-transform ${showArchive ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span>封存</span>
+            <span className="text-xs font-semibold text-light">{archivedGroups.length} 項</span>
           </button>
           {showArchive ? (
-            <div className="divide-y divide-border border-t border-border">
+            <div id="archived-task-list" className="mt-3 space-y-2">
+              {archiveError ? <p role="alert" className="text-sm text-terracotta">{archiveError}</p> : null}
               {archivedTasks.length ? (
-                archivedTasks.map((task) => (
-                  <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-light" key={task.id}>
+                archivedGroups.map((group) => {
+                  const task = group[0];
+                  const recurring = !!(task.recurringGoalId ?? task.weeklyGoalId);
+                  const ids = new Set(group.map(item => item.id));
+                  return (
+                  <div className="flex min-h-[58px] items-center justify-between gap-3 rounded-lg border border-border bg-forest-lt/45 px-4 py-3 text-sm text-light" key={task.id}>
                     <div className="min-w-0">
                       <div className="truncate font-semibold line-through" title={task.title}>{task.title}</div>
-                      <div className="text-xs">完成後已封存</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-forest-lt px-2 py-0.5 font-semibold text-forest" hidden={!recurring}>{task.completed ? '重複' : '重複 · 已略過'}</span>{recurring ? <span>循環已結束 · 完成 {group.length} 次</span> : <span>完成後已封存</span>}</div>
                     </div>
                     <div className="flex shrink-0 gap-2">
                       <button
                         className="rounded-full border border-border px-3 py-1.5 text-xs font-bold text-muted hover:border-muted hover:text-ink"
                         type="button"
-                        onClick={() => restoreTask(task.id)}
+                        disabled={deletingArchived}
+                        onClick={() => { if (recurring) { void setTasks(current => current.map(item => ids.has(item.id) ? { ...item, archived: false } : item)); } else restoreTask(task.id); }}
                       >
                         還原
                       </button>
                       <button
-                        className="rounded-full border border-border px-3 py-1.5 text-xs font-bold text-muted hover:border-[#E24B4A] hover:text-[#E24B4A]"
+                        disabled={deletingArchived}
+                        className="inline-flex size-11 items-center justify-center rounded-lg text-muted transition-colors hover:bg-[#FCEBEB] hover:text-[#E24B4A] focus-visible:outline-terracotta"
                         type="button"
-                        aria-label={`刪除 ${task.title}`} title="刪除"
-                          onClick={() => deleteTask(task.id)}
+                        aria-label={recurring ? `刪除整個循環：${task.title}` : `刪除 ${task.title}`} title={recurring ? "刪除整個循環" : "刪除"}
+                          onClick={() => recurring ? void deleteArchivedCycle(task) : void deleteTask(task.id)}
                       >
-                        刪除
+                        <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg>
                       </button>
                     </div>
                   </div>
-                ))
+                ); })
               ) : (
-                <div className="px-4 py-4 text-sm text-light">還沒有封存的待辦事項。</div>
+                <div className="rounded-lg border border-border bg-cream p-4 text-sm text-light">還沒有封存的待辦事項。</div>
               )}
             </div>
           ) : null}
         </section>
         </fieldset>
+        {deleteConfirmation.dialog}
       </div>
     </main>
   );

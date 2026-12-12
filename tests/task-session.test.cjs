@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), vm = require('node:vm'), ts = require('typescript');
-function setup() {
+function setup(batchError = false) {
   let authChange, validation = async () => ({ data: { user: { id: 'A' } }, error: null });
   const timers = [], writes = [], reads = [], rpcCalls = [], exports = {};
   const client = {
@@ -9,12 +9,16 @@ function setup() {
     rpc: async (name, params) => { rpcCalls.push([name, params]); return { error: null }; },
     from: () => ({
       select: () => ({ eq: (_, owner) => ({ order: async () => { reads.push(owner); return { data: [{ id: 1, title: owner + ' task', first_noticed: '2026-11-05' }], error: null }; } }) }),
+      update: values => ({ eq: (column, owner) => ({ in: (_, ids) => ({ select: async () => {
+        writes.push({ values, column, owner, ids });
+        return { data: batchError ? null : ids.map(id => ({ id })), error: batchError ? new Error('offline') : null };
+      } }) }) }),
       upsert: rows => { writes.push(rows); return { select: async () => ({ data: rows.map(({ id }) => ({ id })), error: null }) }; },
       delete: () => { writes.push('delete'); return { eq: () => ({ in: (_, ids) => ({ select: async () => ({ data: ids.map(id => ({ id })), error: null }) }) }) }; }
     })
   };
   const code = ts.transpileModule(fs.readFileSync('components/useSharedTasks.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  vm.runInNewContext(code, { exports, setTimeout: fn => timers.push(fn), window: { addEventListener() {} }, require: name => name === 'react' ? { useEffect: fn => fn(), useSyncExternalStore: (_, snapshot) => snapshot() } : { browserAuth: () => client } });
+  vm.runInNewContext(code, { exports, Event, setTimeout: fn => timers.push(fn), window: { addEventListener() {}, dispatchEvent() {} }, require: name => name === 'react' ? { useEffect: fn => fn(), useSyncExternalStore: (_, snapshot) => snapshot() } : { browserAuth: () => client } });
   const snapshot = () => exports.useSharedTasks(); snapshot();
   return { snapshot, writes, reads, rpcCalls, validate: fn => { validation = fn; }, change: id => authChange('SIGNED_IN', { user: { id } }), async ready() { this.change('A'); timers.length = 0; await snapshot()[2].reload(); } };
 }
@@ -66,4 +70,27 @@ test('completion changes use the completion RPC instead of direct upsert', async
   assert.equal(f.rpcCalls[0][1].p_task_id, 1);
   assert.equal(f.rpcCalls[0][1].p_completed, true);
   assert.equal(f.writes.length, 0);
+});
+
+test('batch completion and undo use one owner-scoped update without the new RPC', async () => {
+  const f = setup(); await f.ready();
+  await f.snapshot()[1](tasks => [...tasks, { ...tasks[0], id: 2 }]);
+  f.writes.length = 0;
+  for (const completed of [true, false]) {
+    assert.equal(await f.snapshot()[1](tasks => tasks.map(task => ({ ...task, completed }))), true);
+    const write = f.writes.at(-1);
+    assert.equal(write.owner, 'A'); assert.equal(write.column, 'user_id');
+    assert.equal(write.values.completed, completed);
+    assert.deepEqual(Array.from(write.ids), [1, 2]);
+    assert.ok(f.snapshot()[0].every(task => task.completed === completed));
+  }
+  assert.equal(f.writes.length, 2); assert.equal(f.rpcCalls.length, 0);
+});
+test('failed batch completion preserves the previous task states', async () => {
+  const f = setup(true); await f.ready();
+  await f.snapshot()[1](tasks => [...tasks, { ...tasks[0], id: 2 }]);
+  assert.equal(await f.snapshot()[1](tasks => tasks.map(task => ({ ...task, completed: true }))), false);
+  assert.ok(f.snapshot()[0].every(task => !task.completed));
+  assert.equal(f.snapshot()[2].saving, false);
+  assert.ok(f.snapshot()[2].error);
 });
