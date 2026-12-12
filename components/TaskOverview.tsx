@@ -72,7 +72,7 @@ export function TaskOverview() {
         {selected === 1 ? data.groups.length ? <ul className="divide-y divide-border">{data.groups.map((group, index) => <li key={index} className="py-3"><p className="font-bold">{group.title}{group.count > 1 ? ` × ${group.count}` : ''}</p><p className="mt-1 text-sm text-muted">{[...new Set(group.dates)].sort().map(date => date.slice(5).replace('-', '/')).join('、')} 完成</p></li>)}</ul> : <p className="text-muted">這週還沒有完成紀錄，從一件小事開始就好。</p> : null}
         {selected === 2 ? <><div className="grid grid-cols-7 gap-1 text-center">{data.days.map((day, index) => <div key={day} className={`rounded-lg py-3 text-sm ${data.activeDays.has(day) ? 'bg-forest text-white' : 'bg-cream text-muted'}`}><div>{['一','二','三','四','五','六','日'][index]}</div><div className="my-2">{Number(day.slice(8))}</div><div aria-label={data.activeDays.has(day) ? '有完成待辦' : '尚無完成紀錄'}>{data.activeDays.has(day) ? '✓' : '·'}</div></div>)}</div><p className="mt-4 text-sm text-muted">{data.activeDays.size ? `這週有 ${data.activeDays.size} 天完成了至少一件小事。` : '完成一件小事，就為今天留下一個記號。'}</p></> : null}
       </div>
-      <p className="mt-5 border-t border-border pt-3 text-xs leading-relaxed text-muted">{selected === 0 ? '只計入今天尚未結束的場次中，未完成的待辦。相同待辦計一次。' : '以實際完成時間計算，包含單次與重複待辦；略過不計入，取消完成後會扣除。'} 統計不隨下方日期範圍改變。</p>
+      <p className="mt-5 border-t border-border pt-3 text-xs leading-relaxed text-muted">{selected === 0 ? '只計入今天尚未結束的場次中，未完成的待辦。相同待辦計一次。' : '以實際完成時間計算，包含單次與重複待辦；取消完成後會扣除。'} 統計不隨下方日期範圍改變。</p>
     </dialog>
   </>;
 }

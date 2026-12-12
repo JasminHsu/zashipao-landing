@@ -152,37 +152,31 @@ export function useTaskSelection(eligibleIds: number[], scope: string) {
   }
   const recurringIds = ids.filter(id => allTasks.some(task => task.id === id && (task.recurringGoalId || task.weeklyGoalId)));
   const onceIds = ids.filter(id => !recurringIds.includes(id));
-  async function deleteSelected(skip = false) {
+  async function deleteSelected() {
     if (disabled || deleteLock.current) return;
-    let targets = skip ? recurringIds : onceIds;
+    const targets = onceIds;
     if (!targets.length) return;
     deleteLock.current = true;
     try {
-      if (skip) targets = await loadStartedTaskIds(tasks.filter(task => targets.includes(task.id)), sync.userId!);
-      if (!targets.length) return;
-      const confirmed = await deletion.confirm(skip
-        ? `略過選取的 ${targets.length} 次？這些次數不算完成，也不會重新產生。之後的重複仍照常，可展開這期的次數取消略過。`
-        : `確定刪除 ${targets.length} 項一次性待辦？也會從已安排的場次移除，但不會取消預約。此動作無法復原。`,
-        { title: skip ? '略過這次' : '刪除一次性待辦', confirm: skip ? '確認略過' : '確認刪除' });
+      const confirmed = await deletion.confirm(
+        `確定刪除 ${targets.length} 項一次性待辦？也會從已安排的場次移除，但不會取消預約。此動作無法復原。`,
+        { title: '刪除一次性待辦', confirm: '確認刪除' });
       if (!confirmed) return;
       setPending(true);
-      const saved = await setTasks(current => skip
-        ? current.map(task => targets.includes(task.id) ? { ...task, archived: true } : task)
-        : current.filter(task => !targets.includes(task.id)));
+      const saved = await setTasks(current => current.filter(task => !targets.includes(task.id)));
       if (!saved) return;
       setSelected(current => current.filter(id => !targets.includes(id)));
-      setNotice(skip ? `已略過 ${targets.length} 次` : `已刪除 ${targets.length} 項待辦`);
+      setNotice(`已刪除 ${targets.length} 項待辦`);
       window.dispatchEvent(new Event('zashipao-bookings-updated'));
     } catch { setError('無法確認待辦期間，請重新載入後再試。'); } finally { deleteLock.current = false; setPending(false); }
   }
   const toolbar = ids.length ? (
     <div className="flex flex-wrap items-center justify-center gap-2 text-center sm:gap-3">
-      {actionableIds.length < ids.length ? <span className="w-full text-xs text-muted">尚未開始的待辦僅能安排場次</span> : null}
+      {actionableIds.length < ids.length ? <span className="w-full text-xs text-muted">尚未開始的待辦，開始後才能標記完成</span> : null}
       <span className="px-2 text-sm font-bold text-ink max-[480px]:w-full" role="status">已選 {ids.length} 項</span>
       <button type="button" disabled={disabled} onClick={() => void openPicker()} className="min-h-11 rounded-full bg-terracotta px-5 text-sm font-bold text-ink transition-colors hover:bg-terracotta/90 focus-visible:outline-forest disabled:opacity-50">選擇場次</button>
-      {actionableIds.length > 0 ? <button type="button" disabled={disabled} onClick={() => void complete()} className="min-h-11 rounded-full border border-forest/50 px-4 text-sm font-bold text-forest transition-colors hover:bg-forest-lt focus-visible:outline-forest disabled:opacity-50">✓ 標記完成{actionableIds.length < ids.length ? `（${actionableIds.length}）` : ''}</button> : null}
+      <button type="button" disabled={disabled || actionableIds.length === 0} onClick={() => void complete()} className="min-h-11 rounded-full border border-forest/50 px-4 text-sm font-bold text-forest transition-colors hover:bg-forest-lt focus-visible:outline-forest disabled:cursor-not-allowed disabled:opacity-35">標記完成{actionableIds.length > 0 && actionableIds.length < ids.length ? `（${actionableIds.length}）` : ''}</button>
       {onceIds.length > 0 ? <button type="button" disabled={disabled} onClick={() => void deleteSelected()} className="min-h-11 rounded-full px-3 text-sm font-bold text-[#B43E2A] hover:bg-[#FCEBEB] focus-visible:outline-forest disabled:opacity-40">刪除{recurringIds.length ? `（${onceIds.length}）` : ''}</button> : null}
-      {recurringIds.some(id => actionableIds.includes(id)) ? <button type="button" disabled={disabled} onClick={() => void deleteSelected(true)} className="min-h-11 rounded-full px-3 text-sm font-bold text-muted hover:bg-cream disabled:opacity-40">略過這次{actionableIds.length < ids.length || onceIds.length ? `（${recurringIds.filter(id => actionableIds.includes(id)).length}）` : ''}</button> : null}
       <button type="button" disabled={disabled} onClick={() => setSelected([])} aria-label="取消全部選取" title="取消全部選取（Esc）" className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-xl text-muted transition-colors hover:bg-cream focus-visible:outline-forest disabled:opacity-40">×</button>
     </div>
   ) : undoIds.length ? (
@@ -228,10 +222,31 @@ export function useTaskSelection(eligibleIds: number[], scope: string) {
 export function TaskSelectAll({ selection, taskIds, label, onSelectAll }: { selection: TaskSelection; taskIds: number[]; label: string; onSelectAll?: (ids: number[]) => void }) {
   const count = taskIds.filter(id => selection.ids.includes(id)).length;
   const all = taskIds.length > 0 && count === taskIds.length;
-  return <label className="-ml-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-xs font-medium text-muted transition-colors hover:bg-paper/60 focus-within:ring-2 focus-within:ring-forest/40">
-    <input type="checkbox" ref={node => { if (node) node.indeterminate = count > 0 && !all; }} checked={all}
-      disabled={selection.disabled || taskIds.length === 0} aria-label={label}
-      onChange={() => { selection.toggleAll(taskIds); if (!all) onSelectAll?.(taskIds); }} className="size-5 rounded accent-forest disabled:opacity-40" />
-    全選
-  </label>;
+  return <button type="button" disabled={selection.disabled || taskIds.length === 0} aria-label={label} aria-pressed={all}
+    onClick={() => { selection.toggleAll(taskIds); if (!all) onSelectAll?.(taskIds); }}
+    className="min-h-9 rounded-md border border-forest/35 bg-white px-3 text-xs font-bold text-forest transition-colors hover:border-forest hover:bg-paper disabled:opacity-40">
+    {all ? '取消全選' : count > 0 ? `全選（已選 ${count}）` : '全選'}
+  </button>;
+}
+
+export function TaskSelectionControls({ selection, taskIds, label, active, onActiveChange, onSelectAll }: {
+  selection: TaskSelection;
+  taskIds: number[];
+  label: string;
+  active: boolean;
+  onActiveChange: (active: boolean) => void;
+  onSelectAll?: (ids: number[]) => void;
+}) {
+  if (!active) return <button type="button" disabled={selection.disabled || taskIds.length === 0}
+    onClick={() => onActiveChange(true)} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-forest/35 bg-white px-4 text-xs font-bold text-forest shadow-sm transition-colors hover:border-forest hover:bg-forest-lt disabled:opacity-40">
+    <svg className="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="6" cy="6" r="3"/><path d="m4.8 6 1 1 1.8-2M11 5h5M11 10h5M4 14h12"/></svg>
+    選取多項
+  </button>;
+  return <div className="inline-flex flex-wrap items-center justify-end gap-2 rounded-lg bg-forest-lt/70 px-2 py-1.5">
+    <span className="px-1 text-xs font-bold text-forest">正在選取</span>
+    <TaskSelectAll selection={selection} taskIds={taskIds} label={label} onSelectAll={onSelectAll} />
+    <button type="button" onClick={() => { selection.clear(); onActiveChange(false); }} className="min-h-9 rounded-md px-3 text-xs font-bold text-muted hover:bg-white/80">
+      結束
+    </button>
+  </div>;
 }

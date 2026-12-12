@@ -3,7 +3,7 @@
 import { TaskActionMenu } from './TaskActionMenu';
 import { DateRangePicker } from './DateRangePicker';
 import { useDeleteConfirmation } from './useDeleteConfirmation';
-import { type TaskSelection, TaskSelectAll } from './TaskBatchActions';
+import { type TaskSelection, TaskSelectionControls } from './TaskBatchActions';
 import { useEffect, useState, useRef, type FormEvent } from 'react';
 import { browserAuth } from '@/lib/supabase/browser';
 import { useSharedTasks } from './useSharedTasks';
@@ -59,7 +59,12 @@ function cadenceLabel(goal: Goal) {
   return `每 ${goal.interval_count} ${unit}`;
 }
 
-export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number; selection: TaskSelection }) {
+export function WeeklyTasks({ refreshKey = 0, selection, selectionMode, onSelectionModeChange }: {
+  refreshKey?: number;
+  selection: TaskSelection;
+  selectionMode: boolean;
+  onSelectionModeChange: (active: boolean) => void;
+}) {
   const deleteConfirmation = useDeleteConfirmation();
   const [tasks, setTasks, sync] = useSharedTasks();
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -94,8 +99,6 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
     if (date > rangeEnd) setRangeEnd(date);
   }
   const previewIds = useRef(new Map<string, number>());
-  const maxView = new Date(); maxView.setMonth(maxView.getMonth() + 3);
-  const maxViewDate = localDate(maxView);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [ready, setReady] = useState(false);
@@ -107,6 +110,18 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [sectionExpanded, setSectionExpanded] = useState(true);
   const completedPeriods = useRef(new Set<string>());
+  const restoredSkippedTasks = useRef(false);
+  useEffect(() => {
+    if (!ready || restoredSkippedTasks.current || sync.loading || sync.saving || sync.error) return;
+    const hasSkippedTasks = tasks.some(task => !!(task.recurringGoalId ?? task.weeklyGoalId) && !!task.archived && !task.completed);
+    if (!hasSkippedTasks) return;
+    restoredSkippedTasks.current = true;
+    void setTasks(current => current.map(task =>
+      (task.recurringGoalId ?? task.weeklyGoalId) && task.archived && !task.completed
+        ? { ...task, archived: false, skippedAt: undefined }
+        : task
+    ));
+  }, [ready, tasks, setTasks, sync.loading, sync.saving, sync.error]);
   useEffect(() => {
     if (sync.loading || sync.saving || sync.error) return;
     const periods = new Map<string, { goalId: string; complete: boolean }>();
@@ -258,7 +273,7 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
     setBusy(true);
     setError('');
     try {
-      // Complete only started occurrences in the displayed range, including skipped occurrences.
+      // Complete only occurrences that have reached their start date.
       const result = await browserAuth().from('tasks')
         .update({ completed: true, archived: false })
         .eq('user_id', sync.userId).in('id', ids).select('id');
@@ -315,12 +330,20 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
   const visibleGoals = goals.filter(goal => {
     const related = archivableTasks(goal);
     if (related.length > 0 && related.every(task => task.completed && task.archived)) return false;
-    return validRange && (periodTasks(goal.id).length > 0 || (!rangeMode && viewDate === localDate() && (!goal.active || !!goal.stopped_at || (!!goal.ends_on && goal.ends_on < goalDate(goal)))));
+    const viewingToday = !rangeMode && viewDate === localDate();
+    const startsLater = goal.active && !goal.stopped_at && goal.starts_on > goalDate(goal);
+    return validRange && (periodTasks(goal.id).length > 0 || (viewingToday && (startsLater || !goal.active || !!goal.stopped_at || (!!goal.ends_on && goal.ends_on < goalDate(goal)))));
   }).sort((a, b) => {
     return taskGroupRank(periodTasks(a.id)) - taskGroupRank(periodTasks(b.id));
   });
 
   const previewSnapshot = JSON.stringify(overviewOnly ? [] : visibleGoals.flatMap(goal => periodTasks(goal.id)).filter(task => task.id < 0));
+  const selectableTaskIds = visibleGoals.flatMap(goal => periodTasks(goal.id)).filter(task => !task.completed && !task.archived).map(task => task.id);
+  const startSelection = () => {
+    selection.clear();
+    onSelectionModeChange(true);
+    setExpandedIds(new Set(visibleGoals.filter(goal => periodTasks(goal.id).length > 0).map(goal => goal.id)));
+  };
   const registerPreviews = selection.registerPreviews;
   useEffect(() => { registerPreviews(JSON.parse(previewSnapshot) as Task[]); }, [previewSnapshot, registerPreviews]);
   useEffect(() => () => registerPreviews([]), [registerPreviews]);
@@ -335,11 +358,16 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           <span className="text-xs font-semibold text-light">{visibleGoals.length} 項</span>
         </button>
       </h2>
-      {sectionExpanded ? <div className="flex items-center justify-end gap-2 max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1">
-        <span className="shrink-0 text-xs font-medium text-muted">檢視日期</span>
-        <DateRangePicker maxDate={maxViewDate} maxDays={31} start={viewDate} end={viewEnd} onChange={(start, end) => {
-          setError(''); changeViewDate(start); setRangeEnd(end); setRangeMode(start !== end);
-        }} />
+      {sectionExpanded ? <div className="flex items-center justify-end gap-2">
+        <div className="flex items-center justify-end gap-2 max-[640px]:flex-col max-[640px]:items-start max-[640px]:gap-1">
+          <span className="shrink-0 text-xs font-medium text-muted">檢視日期</span>
+          <DateRangePicker singleDate start={viewDate} end={viewEnd} onChange={(start, end) => {
+            setError(''); changeViewDate(start); setRangeEnd(end); setRangeMode(start !== end);
+          }} />
+        </div>
+        {!selectionMode ? <TaskActionMenu label="更多重複待辦操作">
+          <button type="button" disabled={selection.disabled || selectableTaskIds.length === 0} onClick={startSelection} className="min-h-11 px-3 text-left font-semibold text-forest hover:bg-cream disabled:opacity-40">選取多項</button>
+        </TaskActionMenu> : null}
       </div> : null}
     </div>
     {!validRange ? <p role="alert" className="mt-2 text-sm text-terracotta">結束日期不能早於開始日期。</p> : null}
@@ -347,8 +375,8 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
     {!ready && !error ? <p role="status" className="mt-3 text-sm text-muted">正在準備重複待辦…</p> : null}
     {sectionExpanded ? <div id="recurring-task-list">
 
-    <div className={`mt-3 grid min-h-12 ${overviewOnly ? "grid-cols-[minmax(0,1fr)_140px_196px]" : "grid-cols-[20px_32px_minmax(0,1fr)_140px_196px]"} items-center gap-2 rounded-lg border border-border bg-cream-d/60 px-6 py-0.5 max-[900px]:px-3 text-xs font-medium text-muted max-[900px]:grid-cols-[minmax(0,1fr)_auto_auto]`}>
-      {!overviewOnly ? <div aria-hidden="true" className="max-[900px]:hidden" /> : null}<div className={`${overviewOnly ? "pl-16 max-[900px]:pl-0" : "col-span-2 pl-1.5"} max-[900px]:col-span-1`}>{overviewOnly ? <span className="text-xs text-muted">區間總覽</span> : <TaskSelectAll selection={selection} onSelectAll={ids => {
+    {selectionMode ? <div className="mt-3 flex justify-end">
+      <TaskSelectionControls selection={selection} active taskIds={selectableTaskIds} onActiveChange={onSelectionModeChange} onSelectAll={ids => {
         const selectedIds = new Set(ids);
         setExpandedIds(current => {
           const next = new Set(current);
@@ -357,7 +385,10 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           });
           return next;
         });
-      }} label="全選目前期間未完成的重複待辦次數" taskIds={visibleGoals.flatMap(goal => periodTasks(goal.id).filter(task => (task.periodStart ?? task.occurrenceWeek ?? '9999') <= goalDate(goal))).filter(task => !task.completed && !task.archived).map(task => task.id)} />}</div>
+      }} label="全選目前期間未完成的重複待辦次數" />
+    </div> : null}
+    <div className={`mt-3 grid min-h-12 ${overviewOnly ? "grid-cols-[minmax(0,1fr)_140px_196px]" : "grid-cols-[32px_minmax(0,1fr)_140px_196px]"} items-center gap-2 rounded-lg border border-border bg-cream-d/60 px-6 py-0.5 max-[900px]:px-3 text-xs font-medium text-muted max-[900px]:grid-cols-[minmax(0,1fr)_auto_auto]`}>
+      <div className={`${overviewOnly ? "pl-16 max-[900px]:pl-0" : "col-span-2 pl-1.5"} max-[900px]:col-span-1`}>{overviewOnly ? <span className="text-xs text-muted">區間總覽</span> : '項目'}</div>
       <div className="text-center">完成進度</div>
       <div className="text-center">操作</div>
     </div>
@@ -375,23 +406,11 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
       const allCompleted = periodComplete(goal.id);
       const occurrences = periodTasks(goal.id).sort((a,b) => (a.periodStart ?? '').localeCompare(b.periodStart ?? '') || (a.occurrenceNumber ?? 0) - (b.occurrenceNumber ?? 0));
       const isToday = !rangeMode && viewDate === goalDate(goal);
-      const hasStarted = (task: (typeof occurrences)[number]) => (task.periodStart ?? task.occurrenceWeek ?? '9999') <= goalDate(goal);
-      const hasIncompleteTasks = occurrences.some(task => !task.completed && !task.archived && hasStarted(task));
+      const startsLater = goal.active && !goal.stopped_at && goal.starts_on > viewDate;
+      const hasStartedInView = (task: (typeof occurrences)[number]) => (task.periodStart ?? task.occurrenceWeek ?? '9999') <= viewDate;
+      const hasActuallyStarted = (task: (typeof occurrences)[number]) => (task.periodStart ?? task.occurrenceWeek ?? '9999') <= goalDate(goal);
       const daily = goal.cadence_unit === 'day' && goal.interval_count === 1 && occurrences.length === 1;
-      const skipped = occurrences.filter(task => task.archived && !task.completed).length;
-      const handled = occurrences.length > 0 && occurrences.every(task => task.completed || task.archived);
-      const undoPeriod = () => {
-        const ids = new Set(occurrences.map(task => task.id));
-        void setTasks(current => current.map(task => ids.has(task.id) ? { ...task, completed: false } : task));
-      };
-      const undoSkipped = () => {
-        const ids = new Set(occurrences.filter(task => task.archived && !task.completed).map(task => task.id));
-        void setTasks(current => current.map(task => ids.has(task.id) ? { ...task, archived: false } : task));
-      };
       const actionButtons = <div className="flex shrink-0 items-center gap-1">
-        {!overviewOnly && hasIncompleteTasks && !handled ? <button type="button" disabled={busy || selection.disabled} onClick={() => void completePeriod(goal.id)} title="完成目前顯示且已開始的子項目" aria-label={`完成${goal.title}目前顯示且已開始的子項目`} className="min-h-11 rounded-lg px-3 text-sm font-bold text-forest hover:bg-forest-lt disabled:opacity-40">✓ 完成</button> : null}
-        {!overviewOnly && handled && skipped > 0 ? <button type="button" disabled={busy || sync.loading || sync.saving || !!sync.error} onClick={undoSkipped} className="min-h-11 px-2 text-xs text-muted underline disabled:opacity-40">取消略過</button> : null}
-        {!overviewOnly && allCompleted ? <button type="button" disabled={busy || sync.loading || sync.saving || !!sync.error} onClick={undoPeriod} className="min-h-11 px-2 text-xs text-muted underline disabled:opacity-40">取消完成</button> : null}
         {canArchive ? <button type="button" disabled={busy || sync.loading || sync.saving || !!sync.error} onClick={archiveCycle} className="min-h-9 rounded-full bg-forest px-3 text-xs font-bold text-white disabled:opacity-40">封存</button> : null}
         <div className="hidden items-center gap-1 min-[769px]:flex">
           {!canArchive ? <button type="button" disabled={busy} onClick={() => startRenaming(goal)} aria-label={`循環設定：${goal.title}`} title="循環設定" className="inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-cream focus-visible:outline-forest disabled:opacity-40">
@@ -437,28 +456,29 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
       };
       const first = occurrences[0];
       const expanded = expandedIds.has(goal.id);
-      const canExpand = !overviewOnly && occurrences.length > 1;
+      const canExpand = !overviewOnly && occurrences.length > 0;
       const toggleExpanded = () => setExpandedIds(current => {
         const next = new Set(current);
         if (next.has(goal.id)) next.delete(goal.id); else next.add(goal.id);
         return next;
       });
 
-      const renderOccurrence = (task: (typeof occurrences)[number]) => (<div key={task.id} className={`border-t border-border px-2 py-1 first:border-t-0 ${task.completed ? 'bg-forest-lt/45' : task.archived ? 'bg-stone-100' : ''}`}>
+      const renderOccurrence = (task: (typeof occurrences)[number]) => (<div key={task.id} className={`border-t border-border px-2 py-1 first:border-t-0 ${task.completed ? 'bg-forest-lt/45' : ''}`}>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink">
-              {!task.completed ? <label className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors hover:bg-cream focus-within:ring-2 focus-within:ring-forest/40"><input type="checkbox" checked={selection.ids.includes(task.id)}
-                aria-label={`選取：${goal.title} ${occurrenceLabel(task)}`} disabled={selection.disabled || busy || !!task.archived}
-                onChange={() => selection.toggle(task.id)} className="size-5 shrink-0 cursor-pointer rounded border-border-d accent-forest disabled:opacity-50" /></label> : null}
-              {task.archived && !task.completed ? <span className="rounded bg-stone-200 px-2 py-1 text-xs font-bold text-muted">已略過</span> : null}
+              <button type="button" disabled={selection.disabled || busy || (!selectionMode && !task.completed && !hasActuallyStarted(task)) || (selectionMode && task.completed)}
+                onClick={() => selectionMode ? selection.toggle(task.id) : task.completed
+                  ? void setTasks(current => current.map(item => item.id === task.id ? { ...item, completed: false } : item))
+                  : void selection.completeOne(task.id)}
+                aria-label={selectionMode ? `選取：${goal.title} ${occurrenceLabel(task)}` : task.completed ? `取消完成：${goal.title} ${occurrenceLabel(task)}` : `標記完成：${goal.title} ${occurrenceLabel(task)}`}
+                className={`inline-flex size-6 shrink-0 items-center justify-center border-2 transition-colors focus-visible:outline-2 focus-visible:outline-forest disabled:opacity-35 ${selectionMode ? 'rounded-md' : 'rounded-full'} ${selectionMode ? selection.ids.includes(task.id) ? 'border-forest bg-forest text-white' : 'border-border-d bg-white text-transparent hover:border-forest' : task.completed ? 'border-forest bg-forest text-white' : 'border-border-d bg-white text-transparent hover:border-forest'}`}>
+                <svg className="size-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg>
+              </button>
               {task.completed ? <span className="rounded bg-forest px-2 py-1 text-xs font-bold text-white">已完成</span> : null}
-              <strong className={task.completed ? 'text-light line-through' : task.archived ? 'text-muted' : ''}>{occurrenceLabel(task)}</strong>
-              {!hasStarted(task) ? <span className="text-xs text-muted">尚未開始</span> : null}
+              <strong className={task.completed ? 'text-light line-through' : ''}>{occurrenceLabel(task)}</strong>
+              {!hasStartedInView(task) ? <span className="text-xs text-muted">尚未開始</span> : null}
               {task.id >= 0 ? <TaskSessionBadge taskId={task.id} inline /> : null}
             </div>
-            {hasStarted(task) && !task.completed && !task.archived ? <button type="button" disabled={selection.disabled || busy} onClick={() => void selection.completeOne(task.id)} aria-label={`標記完成：${goal.title} ${occurrenceLabel(task)}`} className="inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-bold text-forest transition-colors hover:bg-forest-lt focus-visible:outline-forest disabled:opacity-40">✓ 完成</button> : null}
-            {task.archived && !task.completed ? <button type="button" disabled={selection.disabled || busy} onClick={() => void setTasks(current => current.map(item => item.id === task.id ? { ...item, archived: false } : item))} className="min-h-11 px-2 text-xs text-muted underline">取消略過</button> : null}
-            {task.completed ? <button type="button" disabled={sync.loading || sync.saving || !!sync.error || busy} className="min-h-11 px-2 text-xs text-muted underline disabled:opacity-40" onClick={() => void setTasks(current => current.map(item => item.id === task.id ? { ...item, completed: false } : item))}>取消完成</button> : null}
           </div>
         </div>);
       const renderRows = (items: typeof occurrences) => {
@@ -472,12 +492,9 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           {[...group].sort((a, b) => taskGroupRank([a]) - taskGroupRank([b]) || displayNumber.get(a.id)! - displayNumber.get(b.id)!).map(renderOccurrence)}
         </div>);
       };
-      const pendingRows = occurrences.filter(task => !task.completed && !task.archived && hasStarted(task));
-      const futureRows = occurrences.filter(task => !task.completed && !task.archived && !hasStarted(task));
-      const handledRows = occurrences.filter(task => task.completed || task.archived);
-      const renderGroupSummary = (label: string, items: typeof occurrences) => items.length ? (
-        <p className="border-t border-border px-3 py-2 text-sm text-muted first:border-t-0">{label} · {items.length} 次</p>
-      ) : null;
+      const pendingRows = occurrences.filter(task => !task.completed && !task.archived && hasStartedInView(task));
+      const futureRows = occurrences.filter(task => !task.completed && !task.archived && !hasStartedInView(task));
+      const handledRows = occurrences.filter(task => task.completed);
 
       return <article key={goal.id}
         onClick={canExpand ? event => {
@@ -485,20 +502,19 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
           if (target.closest('button, a, input, label, select, textarea, summary, [role="button"], [data-recurring-children]')) return;
           toggleExpanded();
         } : undefined}
-        className={`rounded-lg border border-border px-6 py-3 max-[900px]:px-3 ${canExpand ? 'cursor-pointer' : ''} ${allCompleted ? 'bg-forest-lt/45' : handled ? 'bg-stone-100' : 'bg-white'}`}>
-        <div className={`grid min-h-[58px] ${overviewOnly ? "grid-cols-[minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[20px_32px_minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[32px_minmax(0,1fr)_auto]"} items-center gap-2`}>
-          {!overviewOnly ? <div aria-hidden="true" className="max-[900px]:hidden" /> : null}
-          {overviewOnly ? null : occurrences.length === 1 && allCompleted ? <span aria-label="已完成" className="flex size-11 items-center justify-center justify-self-center text-lg text-forest">✓</span> : occurrences.length === 1 ? <label className="flex size-11 items-center justify-center justify-self-center rounded-lg hover:bg-cream"><input type="checkbox" aria-label={`選取：${goal.title}`} checked={selection.ids.includes(occurrences[0].id)} disabled={allCompleted || !!occurrences[0].archived || !hasStarted(occurrences[0]) || selection.disabled} onChange={() => selection.toggle(occurrences[0].id)} className="size-5 accent-forest" /></label> : <button type="button" disabled={occurrences.length === 0} aria-expanded={expanded} aria-label={`${expanded ? '收起' : '展開'}${goal.title}的每次待辦`} onClick={toggleExpanded} className="inline-flex size-11 justify-self-center items-center justify-center rounded-lg transition-colors hover:bg-cream focus-visible:outline-terracotta disabled:opacity-30">
-            <svg className={`size-4 text-muted transition-transform ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-          </button>}
-          <div className={`flex min-w-0 items-center gap-2 max-[900px]:col-span-2 ${overviewOnly ? "pl-16" : "pl-9"} max-[900px]:pl-0`}>
+        className={`rounded-lg border border-border px-6 py-3 max-[900px]:px-3 ${canExpand ? 'cursor-pointer' : ''} ${allCompleted ? 'bg-forest-lt/45' : 'bg-white'}`}>
+        <div className={`grid min-h-[58px] ${overviewOnly ? "grid-cols-[minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[32px_minmax(0,1fr)_140px_196px] max-[900px]:grid-cols-[32px_minmax(0,1fr)_auto]"} items-start gap-2`}>
+          {overviewOnly ? null : <button type="button" disabled={!canExpand} aria-expanded={canExpand ? expanded : undefined} aria-label={canExpand ? `${expanded ? '收起' : '展開'}${goal.title}的每次待辦` : undefined} onClick={toggleExpanded} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-cream focus-visible:outline-terracotta disabled:cursor-default disabled:text-border-d disabled:opacity-45 disabled:hover:bg-transparent">
+              <svg className={`size-4 text-current transition-transform ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>}
+          <div className={`flex min-w-0 items-center gap-2 ${overviewOnly ? "pl-16 max-[900px]:col-start-1" : "max-[900px]:col-start-2"} max-[900px]:col-span-1 max-[900px]:pl-0`}>
             <div className="min-w-0 flex-1">
-              <p className={`break-words text-[.95rem] font-bold leading-relaxed ${allCompleted ? 'text-forest' : handled ? 'text-muted' : 'text-ink'}`}>{allCompleted ? <span className="mr-2 inline-block rounded bg-forest px-2 py-0.5 text-xs font-bold text-white">已完成</span> : handled ? <span className="mr-2 inline-block rounded bg-stone-200 px-2 py-0.5 text-xs font-bold text-muted">{skipped === occurrences.length ? '已略過' : '已處理'}</span> : null}<span className={allCompleted ? 'line-through' : undefined}>{goal.title}</span>{occurrences.length > 0 && occurrences.every(task => !hasStarted(task)) ? <span className="ml-2 text-xs font-normal text-muted">尚未開始</span> : null}</p>
-              <p className="text-xs leading-relaxed text-light">{cadenceLabel(goal)}完成 {goal.target_count} 次{stopped ? ' · 已結束重複' : goal.ends_on && goal.ends_on < goalDate(goal) ? ' · 已結束' : !goal.active ? ' · 已結束重複' : goal.ends_on ? ` · 重複至 ${goal.ends_on}` : <span className="ml-1.5 inline-flex align-middle" role="img" aria-label="持續重複" title="持續重複"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3" /></svg></span>}</p>
+              <p className={`break-words text-[.95rem] font-bold leading-relaxed ${allCompleted ? 'text-forest' : 'text-ink'}`}>{allCompleted ? <span className="mr-2 inline-block rounded bg-forest px-2 py-0.5 text-xs font-bold text-white">已完成</span> : null}<span className={allCompleted ? 'line-through' : undefined}>{goal.title}</span>{startsLater || (occurrences.length > 0 && occurrences.every(task => !hasStartedInView(task))) ? <span className="ml-2 text-xs font-normal text-muted">尚未開始</span> : null}</p>
+              <p className="text-xs leading-relaxed text-light">{cadenceLabel(goal)} {goal.target_count} 次{goal.starts_on > goalDate(goal) ? ` · ${goal.starts_on.replaceAll('-', '/')} 開始` : stopped || !goal.active ? ' · 已停止' : goal.ends_on && goal.ends_on < goalDate(goal) ? ' · 已到期' : goal.ends_on ? ` · 至 ${goal.ends_on.replaceAll('-', '/')}` : <span className="ml-1.5 inline-flex align-middle" role="img" aria-label="持續重複" title="持續重複"><svg className="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3" /></svg></span>}</p>
         {occurrences.length > 0 ? <div
           className="grid min-h-11 grid-cols-[8rem_minmax(0,1fr)] max-[900px]:grid-cols-1 max-[900px]:gap-2 items-center gap-3 mt-1 rounded-md">
 
-          <p className="whitespace-nowrap text-sm font-semibold tabular-nums text-muted">{periodCount > 1 ? `共 ${periodCount} ${goal.interval_count === 1 ? ({ day: "天", week: "週", month: "個月" }[goal.cadence_unit]) : "期"}` : `${daily && isToday ? '今天 ' : '這期 '}${dateRange(first?.periodStart ?? first?.occurrenceWeek, first?.periodEnd ?? first?.occurrenceWeek)}`}</p>
+          <p className="whitespace-nowrap text-xs font-semibold tabular-nums text-muted">{periodCount > 1 ? `共 ${periodCount} ${goal.interval_count === 1 ? ({ day: "天", week: "週", month: "個月" }[goal.cadence_unit]) : "期"}` : `${daily && isToday ? '今天 ' : '這期 '}${dateRange(first?.periodStart ?? first?.occurrenceWeek, first?.periodEnd ?? first?.occurrenceWeek)}`}</p>
           <div className="h-1 overflow-hidden bg-border" role="progressbar" aria-label={`${goal.title}完成進度`} aria-valuemin={0} aria-valuemax={target} aria-valuenow={completed}>
             <div className="h-full bg-forest" style={{ width: `${progress}%` }} />
           </div>
@@ -506,15 +522,15 @@ export function WeeklyTasks({ refreshKey = 0, selection }: { refreshKey?: number
               {goal.pending_rule ? <p className="mt-1 text-xs text-forest">從 {goal.pending_rule.effective_on} 起：{cadenceLabel({ ...goal, ...goal.pending_rule })}完成 {goal.pending_rule.target_count} 次</p> : null}
             </div>
           </div>
-          <p className={`text-center text-xs font-bold text-forest ${overviewOnly ? "max-[900px]:col-start-1" : "max-[900px]:col-start-2"} max-[900px]:col-span-2 max-[900px]:text-left`}>{target ? <>{rangeMode ? <><span className="block">已完成 {completed} 次</span><span className="block font-normal text-muted">區間共 {target} 次</span></> : <>完成 {completed}／{target} 次</>}{skipped ? <span className="font-normal text-muted"> · 略過 {skipped} 次</span> : null}</> : '沒有當期待辦'}</p>
-          <div className={`justify-self-center ${overviewOnly ? "max-[900px]:col-start-1" : "max-[900px]:col-start-2"} max-[900px]:col-span-2 max-[900px]:row-start-3 max-[900px]:justify-self-end`}>{actionButtons}</div>
+          {!startsLater && target ? <p className={`self-center text-center text-xs font-bold text-forest ${overviewOnly ? "col-start-2 max-[900px]:col-start-1" : "col-start-3 max-[900px]:col-start-2"} max-[900px]:row-start-2 max-[900px]:col-span-2 max-[900px]:text-left`}>{rangeMode ? <><span className="block">已完成 {completed} 次</span><span className="block font-normal text-muted">區間共 {target} 次</span></> : <>完成 {completed}／{target} 次</>}</p> : null}
+          <div className={`self-start justify-self-end ${overviewOnly ? "col-start-3 max-[900px]:col-start-2" : "col-start-4 max-[900px]:col-start-3"} max-[900px]:row-start-1`}>{actionButtons}</div>
         </div>
         {cycleEnded && allCompleted && !canArchive ? <p className={`mt-1 text-xs text-muted ${overviewOnly ? "ml-16 max-[900px]:ml-0" : "ml-[104px] max-[900px]:ml-10"}`}>其他期尚有 {cycleTasks.filter(task => !task.completed).length} 次未完成，全部完成後可封存。</p> : null}
-        {!overviewOnly && occurrences.length === 1 ? <div className="ml-[104px] max-[900px]:ml-10">{occurrences[0].id >= 0 ? <TaskSessionBadge taskId={occurrences[0].id} inline /> : null}</div> : null}
-        {expanded && canExpand ? <div data-recurring-children className="mt-2 ml-[104px] cursor-auto border-y border-border max-[900px]:ml-10">
+        {!overviewOnly && occurrences.length === 1 && !expanded ? <div className="ml-10">{occurrences[0].id >= 0 ? <TaskSessionBadge taskId={occurrences[0].id} inline /> : null}</div> : null}
+        {expanded && canExpand ? <div data-recurring-children className="mt-2 ml-10 cursor-auto border-y border-border">
           {renderRows(pendingRows)}
-          {renderGroupSummary('尚未開始', futureRows)}
-          {renderGroupSummary('已處理', handledRows)}
+          {renderRows(futureRows)}
+          {renderRows(handledRows)}
         </div> : null}
       </article>;
     })}{visibleGoals.length === 0 && ready ? <p className="p-4 text-sm text-muted">目前沒有符合日期的重複待辦。</p> : null}</div>

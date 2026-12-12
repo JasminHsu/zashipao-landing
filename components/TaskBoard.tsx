@@ -1,7 +1,7 @@
 "use client";
 
 import { useDeleteConfirmation } from './useDeleteConfirmation';
-import { useTaskSelection, TaskSelectAll } from './TaskBatchActions';
+import { useTaskSelection, TaskSelectionControls } from './TaskBatchActions';
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useSharedTasks } from "./useSharedTasks";
 import type { Task } from "./taskStore";
@@ -11,6 +11,7 @@ import { browserAuth } from "@/lib/supabase/browser";
 import { TaskOverview } from './TaskOverview';
 import { WeeklyTasks } from "./WeeklyTasks";
 import { TaskSessionBadge } from "./TaskSessionBadge";
+import { TaskActionMenu } from './TaskActionMenu';
 
 type TaskStatus = "overdue" | "urgent" | "open";
 type RecurrenceUnit = "day" | "week" | "month";
@@ -117,6 +118,8 @@ export function TaskBoard() {
   const [draggedId, setDraggedId] = useState<number | null>(null);
   const [dropId, setDropId] = useState<number | null>(null);
   const [sortNotice, setSortNotice] = useState("");
+  const [recurringSelectionMode, setRecurringSelectionMode] = useState(false);
+  const [oneTimeSelectionMode, setOneTimeSelectionMode] = useState(false);
 
   const activeTasks = tasks.filter((task) => !task.archived && !task.recurringGoalId && !task.weeklyGoalId);
   const selection = useTaskSelection(tasks.filter(task => !task.completed && !task.archived).map(task => task.id), 'all');
@@ -444,23 +447,42 @@ export function TaskBoard() {
           {createError && <p role="alert" className="mt-3 text-sm text-terracotta">{createError}</p>}
         </form>
         {selection.actions}
-        <WeeklyTasks refreshKey={weeklyRefresh} selection={selection} />
+        <WeeklyTasks refreshKey={weeklyRefresh} selection={selection} selectionMode={recurringSelectionMode} onSelectionModeChange={active => {
+          selection.clear();
+          setRecurringSelectionMode(active);
+          if (active) setOneTimeSelectionMode(false);
+        }} />
 
         <section data-task-selection-area aria-label="一次性待辦" className="mt-6">
-          <h2 className="mb-3">
-            <button type="button" aria-expanded={showOneTime} aria-controls="one-time-task-list" onClick={() => setShowOneTime(current => !current)} className="inline-flex min-h-10 items-center gap-2 rounded-md text-xl font-black text-ink focus-visible:outline-terracotta">
-              <svg className={`size-4 shrink-0 text-muted transition-transform ${showOneTime ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-              <span>一次性待辦</span>
-              <span className="text-xs font-semibold text-light">{activeTasks.length} 項</span>
-            </button>
-          </h2>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2>
+              <button type="button" aria-expanded={showOneTime} aria-controls="one-time-task-list" onClick={() => setShowOneTime(current => !current)} className="inline-flex min-h-10 items-center gap-2 rounded-md text-xl font-black text-ink focus-visible:outline-terracotta">
+                <svg className={`size-4 shrink-0 text-muted transition-transform ${showOneTime ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                <span>一次性待辦</span>
+                <span className="text-xs font-semibold text-light">{activeTasks.length} 項</span>
+              </button>
+            </h2>
+            {showOneTime && !oneTimeSelectionMode ? <TaskActionMenu label="更多一次性待辦操作">
+              <button type="button" disabled={selection.disabled || activeTasks.every(task => task.completed)} onClick={() => {
+                selection.clear();
+                setRecurringSelectionMode(false);
+                setOneTimeSelectionMode(true);
+              }} className="min-h-11 px-3 text-left font-semibold text-forest hover:bg-cream disabled:opacity-40">選取多項</button>
+            </TaskActionMenu> : null}
+          </div>
           <p role="status" className="sr-only">{sortNotice}</p>
 
           {showOneTime ? <div id="one-time-task-list">
 
+          {oneTimeSelectionMode ? <div className="mb-2 flex justify-end">
+            <TaskSelectionControls selection={selection} taskIds={activeTasks.filter(task => !task.completed).map(task => task.id)} label="全選未完成的一次性待辦" active onActiveChange={active => {
+              selection.clear();
+              setOneTimeSelectionMode(active);
+            }} />
+          </div> : null}
           <div className="grid min-h-12 grid-cols-[20px_32px_minmax(0,1fr)_140px_196px] items-center gap-2 rounded-lg border border-border bg-cream-d/60 px-6 py-0.5 max-[900px]:px-3 text-xs font-medium text-muted max-[900px]:grid-cols-[minmax(0,1fr)_auto_auto]">
             <div className="max-[900px]:hidden" />
-            <div className="col-span-2 pl-1.5 max-[900px]:col-span-1"><TaskSelectAll selection={selection} taskIds={activeTasks.filter(task => !task.completed).map(task => task.id)} label="全選未完成的一次性待辦" /></div>
+            <div className="col-span-2 pl-1.5 max-[900px]:col-span-1">項目</div>
             <div className="text-center">日期</div>
             <div className="text-center">操作</div>
           </div>
@@ -534,12 +556,14 @@ export function TaskBoard() {
                             if (target) moveTask(task.id, target.id);
                           }}>⠿</button>
                       ) : <div className="max-[900px]:hidden" />}
-                      {task.completed ? <span className="justify-self-center text-forest" aria-label="已完成">✓</span> : <label className="flex size-11 cursor-pointer items-center justify-center justify-self-center rounded-lg transition-colors hover:bg-cream focus-within:ring-2 focus-within:ring-forest/40"><input
-                        type="checkbox" checked={selection.ids.includes(task.id)}
-                        aria-label={`選取：${task.title}`} disabled={selection.disabled}
-                        onChange={() => selection.toggle(task.id)}
-                        className="size-5 cursor-pointer justify-self-center rounded border-border-d accent-forest disabled:opacity-50"
-                      /></label>}
+                      <button type="button"
+                        disabled={selection.disabled || (oneTimeSelectionMode && !!task.completed)}
+                        onClick={() => oneTimeSelectionMode ? selection.toggle(task.id) : toggleComplete(task.id)}
+                        aria-label={oneTimeSelectionMode ? `選取：${task.title}` : task.completed ? `取消完成：${task.title}` : `標記完成：${task.title}`}
+                        title={oneTimeSelectionMode ? "選取待辦" : task.completed ? "取消完成" : "標記完成"}
+                        className={`inline-flex size-6 justify-self-center items-center justify-center border-2 transition-colors focus-visible:outline-2 focus-visible:outline-forest disabled:opacity-40 ${oneTimeSelectionMode ? "rounded-md" : "rounded-full"} ${oneTimeSelectionMode ? selection.ids.includes(task.id) ? "border-forest bg-forest text-white" : "border-border-d bg-white text-transparent hover:border-forest" : task.completed ? "border-forest bg-forest text-white" : "border-border-d bg-white text-transparent hover:border-forest"}`}>
+                        <svg className="size-3.5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="m4 10 4 4 8-9" /></svg>
+                      </button>
                       <div className="flex min-w-0 items-center gap-2 max-[900px]:col-span-2">
                           {!task.completed ? <button type="button" onClick={() => togglePriority(task.id)}
                             aria-label={`${task.priority ? "取消優先" : "標記優先"}：${task.title}`} title={task.priority ? "取消優先" : "標記為優先"}
@@ -579,7 +603,6 @@ export function TaskBoard() {
                       <div className="flex items-center justify-center gap-1 max-[900px]:col-start-2 max-[900px]:col-span-2 max-[900px]:row-start-3 max-[900px]:justify-self-end">
                         {task.completed ? (
                           <>
-                          <button type="button" className="px-2 text-xs text-muted underline" onClick={() => toggleComplete(task.id)}>取消完成</button>
                           <button
                             className="rounded-full bg-forest px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-forest/90"
                             type="button"
@@ -590,7 +613,6 @@ export function TaskBoard() {
                           </>
                         ) : (
                           <>
-                            <button type="button" disabled={selection.disabled} onClick={() => void selection.completeOne(task.id)} aria-label={`標記完成：${task.title}`} className="inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2 text-sm font-bold text-forest transition-colors hover:bg-forest-lt focus-visible:outline-forest disabled:opacity-40">✓ 完成</button>
                             <button
                               className="inline-flex size-9 items-center justify-center rounded-lg text-muted transition-colors hover:text-forest focus-visible:outline-terracotta"
                               type="button"
@@ -643,7 +665,7 @@ export function TaskBoard() {
                   <div className="flex min-h-[58px] items-center justify-between gap-3 rounded-lg border border-border bg-forest-lt/45 px-4 py-3 text-sm text-light" key={task.id}>
                     <div className="min-w-0">
                       <div className="truncate font-semibold line-through" title={task.title}>{task.title}</div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-forest-lt px-2 py-0.5 font-semibold text-forest" hidden={!recurring}>{task.completed ? '重複' : '重複 · 已略過'}</span>{recurring ? <span>循環已結束 · 完成 {group.length} 次</span> : <span>完成後已封存</span>}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs"><span className="rounded bg-forest-lt px-2 py-0.5 font-semibold text-forest" hidden={!recurring}>重複</span>{recurring ? <span>循環已結束 · 完成 {group.length} 次</span> : <span>完成後已封存</span>}</div>
                     </div>
                     <div className="flex shrink-0 gap-2">
                       <button
