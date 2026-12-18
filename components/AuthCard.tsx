@@ -71,7 +71,7 @@ export function AuthCard({ mode }: AuthCardProps) {
       const result = isSignup
         ? await client.auth.signUp({ email, password, options: {
             data: { nickname },
-            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath ?? '/sessions')}`
+            emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath ?? '/my-sessions')}`
           } })
         : await client.auth.signInWithPassword({ email, password });
       if (result.error) {
@@ -87,7 +87,7 @@ export function AuthCard({ mode }: AuthCardProps) {
         };
         setFailed(true); setMessage(messages[code ?? ''] ?? '目前無法完成操作，請稍後再試。');
       } else if (result.data.session) {
-        router.replace(nextPath ?? '/sessions'); router.refresh();
+        router.replace(nextPath ?? '/my-sessions'); router.refresh();
       } else {
         setMessage('若此 Email 可註冊，我們已寄出驗證信。請在這個瀏覽器開啟信中的連結；若已有帳號，請直接登入。');
       }
@@ -155,6 +155,23 @@ export function AuthCard({ mode }: AuthCardProps) {
                   placeholder="再輸入一次密碼"
                   minLength={8}
                 />
+              ) : null}
+
+              {isSignup ? (
+                <label className="flex items-start gap-3 rounded-lg border border-border bg-cream px-4 py-3 text-sm leading-6 text-muted">
+                  <input
+                    type="checkbox"
+                    name="ageAndTermsConfirmed"
+                    required
+                    className="mt-1 size-4 shrink-0 accent-forest"
+                  />
+                  <span>
+                    我確認已年滿 18 歲，並同意{' '}
+                    <Link href="/terms" className="font-bold text-forest underline underline-offset-2">使用條款</Link>
+                    {' '}與{' '}
+                    <Link href="/privacy" className="font-bold text-forest underline underline-offset-2">隱私政策</Link>。
+                  </span>
+                </label>
               ) : null}
 
               {!isSignup ? <div className="text-right"><Link href="/forgot-password" className="text-sm font-semibold text-terracotta">忘記密碼？</Link></div> : null}

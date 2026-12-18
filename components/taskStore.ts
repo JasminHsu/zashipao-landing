@@ -4,6 +4,7 @@ export type Task = {
   periodStart?: string;
   periodEnd?: string;
   completedAt?: string;
+  skippedAt?: string;
   weeklyGoalId?: string;
   occurrenceWeek?: string;
   occurrenceNumber?: number;

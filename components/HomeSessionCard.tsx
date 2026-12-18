@@ -8,6 +8,7 @@ import { useTimeZone } from "./TimeZoneProvider";
 
 // Supply published sessions and verified account data from the server when available.
 export type HomeSession = {
+  roomKind?: 'quiet' | 'hosted';
   title: string;
   startsAt: string;
   endsAt: string;
@@ -62,7 +63,7 @@ export function HomeSessionCard({ upcomingSessions = [], member, preview = false
   const waiting = !preview && !!session && now !== null && now >= start - 5 * 60 * 1000;
   const remaining = now === null ? 0 : Math.max(0, Math.ceil((end - now) / 1000));
   const href = member && reservation
-    ? live ? reservation.roomHref : waiting ? reservation.waitingHref : reservation.detailsHref
+    ? waiting ? reservation.waitingHref : reservation.detailsHref
     : session ? session.bookingHref : undefined;
 
   return (
