@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         </header>
 
         <div className="mb-8 border border-green bg-mint/40 p-5 sm:p-6">
-          <h2 className="text-base font-black">先說重點</h2>
+          <h2 className="text-base font-black">隱私政策摘要</h2>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-7 text-muted">
             <li>雜事房目前僅提供年滿 18 歲的使用者使用。</li>
             <li>雜事房不會錄製、保存或轉錄你的視訊與音訊。</li>
