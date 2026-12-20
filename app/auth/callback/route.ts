@@ -1,6 +1,7 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextRequest, NextResponse } from 'next/server';
 import { authRedirect } from '@/lib/authRedirect';
+const googleConsentRollout = Date.parse('2026-12-20T00:08:12.000Z');
 export async function GET(request: NextRequest) {
   const origin = process.env.NEXT_PUBLIC_SITE_URL ?? request.nextUrl.origin;
   const code = request.nextUrl.searchParams.get('code');
@@ -21,15 +22,10 @@ export async function GET(request: NextRequest) {
         if (provider === 'google') {
           const { data: { user } } = await supabase.auth.getUser();
           const hasAcceptedTerms = user?.user_metadata?.age_confirmed === true && Boolean(user.user_metadata?.terms_accepted_at);
-          const acceptedBeforeOAuth = request.cookies.get('zashipao_oauth_terms')?.value === 'accepted';
-          response.cookies.set('zashipao_oauth_terms', '', { path: '/', maxAge: 0 });
+          const createdAt = Date.parse(user?.created_at ?? '');
+          const isLegacyAccount = Number.isFinite(createdAt) && createdAt < googleConsentRollout;
 
-          if (!hasAcceptedTerms && acceptedBeforeOAuth) {
-            const { error: updateError } = await supabase.auth.updateUser({
-              data: { age_confirmed: true, terms_accepted_at: new Date().toISOString() }
-            });
-            if (updateError) throw updateError;
-          } else if (!hasAcceptedTerms) {
+          if (!hasAcceptedTerms && !isLegacyAccount) {
             const consent = NextResponse.redirect(new URL(`/auth/consent?next=${encodeURIComponent(authRedirect(next))}`, origin));
             response.cookies.getAll().forEach(cookie => consent.cookies.set(cookie));
             consent.headers.set('Cache-Control', 'private, no-store');

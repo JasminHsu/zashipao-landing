@@ -57,14 +57,8 @@ export function AuthCard({ mode }: AuthCardProps) {
   async function handleGoogle() {
     if (busy) return;
     setMessage(''); setFailed(false);
-    if (isSignup && !termsAccepted) {
-      setFailed(true); setMessage('請先確認已年滿 18 歲，並同意使用條款與隱私政策。'); return;
-    }
     setBusy(true);
     try {
-      if (termsAccepted) {
-        document.cookie = 'zashipao_oauth_terms=accepted; Path=/; Max-Age=600; SameSite=Lax; Secure';
-      }
       const { error } = await browserAuth().auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: `${window.location.origin}/auth/callback?provider=google&next=${encodeURIComponent(nextPath ?? '/my-sessions')}` }
@@ -94,7 +88,7 @@ export function AuthCard({ mode }: AuthCardProps) {
       const client = browserAuth();
       const result = isSignup
         ? await client.auth.signUp({ email, password, options: {
-            data: { nickname },
+            data: { nickname, age_confirmed: true, terms_accepted_at: new Date().toISOString() },
             emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath ?? '/my-sessions')}`
           } })
         : await client.auth.signInWithPassword({ email, password });
@@ -170,8 +164,6 @@ export function AuthCard({ mode }: AuthCardProps) {
             </div>
 
             <form className="space-y-4" onSubmit={handleSubmit}>
-              {googleAuthEnabled ? termsConfirmation : null}
-
               {googleAuthEnabled ? <>
                 <button type="button" disabled={busy} className="w-full rounded-lg border border-border bg-paper px-5 py-3 text-base font-bold text-ink hover:bg-cream disabled:opacity-50" onClick={() => void handleGoogle()}>
                   {isSignup ? "使用 Google 帳號加入" : "使用 Google 帳號登入"}
@@ -208,7 +200,7 @@ export function AuthCard({ mode }: AuthCardProps) {
                 />
               ) : null}
 
-              {!googleAuthEnabled ? termsConfirmation : null}
+              {termsConfirmation}
 
               {!isSignup ? <div className="text-right"><Link href="/forgot-password" className="text-sm font-semibold text-terracotta">忘記密碼？</Link></div> : null}
               <button
