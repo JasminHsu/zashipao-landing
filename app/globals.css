@@ -170,6 +170,18 @@ dialog[open] .sharing-confetti-piece {
   border-color: theme('colors.forest.DEFAULT');
   color: theme('colors.paper');
 }
+.room-controls-bar .lk-button:not(:disabled):hover,
+.room-controls-bar button[aria-pressed]:not(:disabled):hover {
+  background-color: theme('colors.cream.d');
+  color: theme('colors.ink');
+}
+.room-controls-bar .lk-button[data-lk-enabled="true"]:not(:disabled):hover,
+.room-controls-bar .lk-button[aria-pressed="true"]:not(:disabled):hover,
+.room-controls-bar button[aria-pressed="true"]:not(:disabled):hover {
+  background-color: theme('colors.forest.DEFAULT');
+  border-color: theme('colors.forest.DEFAULT');
+  color: theme('colors.paper');
+}
 .room-controls-bar button:focus-visible {
   outline: 2px solid theme('colors.ink');
   outline-offset: 3px;

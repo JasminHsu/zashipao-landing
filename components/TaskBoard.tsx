@@ -419,7 +419,7 @@ export function TaskBoard() {
                 className="min-h-11 w-full rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta"
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="備注或第一步，不填也可以"
+                placeholder="備註或第一步，不填也可以"
               />
             </div>
           ) : null}
@@ -430,7 +430,7 @@ export function TaskBoard() {
             onClick={() => setShowDetails((current) => !current)}
           >
             <span>{showDetails ? "−" : "+"}</span>
-            {showDetails ? "收起備注" : "補充備注"}
+            {showDetails ? "收起備註" : "補充備註"}
           </button> : null}
           {createError && <p role="alert" className="mt-3 text-sm text-terracotta">{createError}</p>}
         </form>
@@ -526,7 +526,7 @@ export function TaskBoard() {
                         className="col-span-2 min-h-11 rounded-xl border-[1.5px] border-border bg-cream px-3 text-sm outline-none focus:border-terracotta max-[900px]:col-span-1"
                         value={editNote}
                         onChange={(event) => setEditNote(event.target.value)}
-                        placeholder="備注"
+                        placeholder="備註"
                       />
                     </form>
                   ) : (

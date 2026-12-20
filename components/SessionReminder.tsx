@@ -13,11 +13,25 @@ const soundKey = 'zashipao-reminder-sound';
 const key = (entry: Entry) => `zashipao-reminder:${entry.user}:${entry.session.id}:${entry.session.starts_at}`;
 const memory = new Map<string, Choice>();
 function read(entry: Entry): Choice | null {
-  try { return localStorage.getItem(key(entry)) as Choice | null; } catch { return memory.get(key(entry)) ?? null; }
+  try {
+    const choice = localStorage.getItem(key(entry)) as Choice | null;
+    if (choice === 'shown' || choice === 'started') {
+      localStorage.removeItem(key(entry));
+      return null;
+    }
+    return choice;
+  } catch {
+    const choice = memory.get(key(entry)) ?? null;
+    return choice === 'shown' || choice === 'started' ? null : choice;
+  }
 }
 function write(entry: Entry, choice: Choice) {
   memory.set(key(entry), choice);
   try { localStorage.setItem(key(entry), choice); } catch { /* Private browsing fallback. */ }
+}
+function clear(entry: Entry) {
+  memory.delete(key(entry));
+  try { localStorage.removeItem(key(entry)); } catch { /* Memory state was cleared. */ }
 }
 
 export function SessionReminder() {
@@ -29,11 +43,11 @@ export function SessionReminder() {
   const [active, setActive] = useState<Entry | null>(null);
   const [sound, setSound] = useState(true);
   const [audioMessage, setAudioMessage] = useState('');
-  const dialog = useRef<HTMLDialogElement>(null);
   const audio = useRef<AudioContext | null>(null);
   const soundEnabled = useRef(true);
+  const presented = useRef(new Set<string>());
   const inRoom = /^\/sessions\/(room|waiting)\//.test(pathname);
-  const allowed = !inRoom && (pathname === '/' || pathname === '/tasks' || pathname === '/my-sessions' || pathname === '/sessions');
+  const allowed = !inRoom;
 
   useEffect(() => {
     try { soundEnabled.current = localStorage.getItem(soundKey) !== 'off'; setSound(soundEnabled.current); } catch { /* Default enabled. */ }
@@ -82,12 +96,15 @@ export function SessionReminder() {
     if (inRoom) {
       for (const entry of entries) if (pathname.endsWith('/'+entry.session.id)) write(entry, 'dismissed');
     }
-    if (!allowed || !upcoming || document.visibilityState !== 'visible') { setActive(null); return; }
+    if (!allowed || !upcoming) { setActive(null); return; }
     const choice = read(upcoming), started = now >= Date.parse(upcoming.session.starts_at);
-    if (choice === null || (choice === 'snoozed' && started)) {
-      write(upcoming, started ? 'started' : 'shown');
+    const reminderKey = key(upcoming);
+    const shouldShow = (choice === null || (choice === 'snoozed' && started)) && !presented.current.has(reminderKey);
+    if (shouldShow) {
+      if (choice === 'snoozed') clear(upcoming);
+      presented.current.add(reminderKey);
       setActive(upcoming); setAudioMessage('');
-      if (soundEnabled.current) {
+      if (soundEnabled.current && document.visibilityState === 'visible') {
         const ctx = audio.current;
         if (!ctx || ctx.state !== 'running') setAudioMessage('提示音未能播放，請先點擊頁面以啟用聲音。');
         else [659.25, 783.99].forEach((frequency, index) => {
@@ -114,18 +131,19 @@ export function SessionReminder() {
     return () => window.removeEventListener('storage', changed);
   }, [active]);
 
-  useEffect(() => {
-    if (active && allowed && !dialog.current?.open) dialog.current?.showModal();
-    if (!active || !allowed) dialog.current?.close();
-  }, [active, allowed]);
-
-  function close(snooze = false) { if (active) write(active, snooze ? 'snoozed' : 'dismissed'); setActive(null); }
+  function close(snooze = false) {
+    if (active) {
+      if (snooze) presented.current.delete(key(active));
+      write(active, snooze ? 'snoozed' : 'dismissed');
+    }
+    setActive(null);
+  }
   function enter(entry: Entry) { write(entry,'dismissed'); setActive(null); router.push(`/sessions/waiting/${entry.session.id}`); }
   const subject = (entry: Entry) => entry.session.room_kind === 'hosted' && entry.session.host_id === entry.user ? '你主持的場次' : '你預約的場次';
   const begun = (entry: Entry) => now >= Date.parse(entry.session.starts_at);
-  return <>
-    <dialog ref={dialog} aria-labelledby="session-reminder-heading" onCancel={event => { event.preventDefault(); close(); }} className="w-[calc(100%-2rem)] max-w-lg rounded-lg border border-border bg-paper p-6 text-ink backdrop:bg-black/35">
-      {active && <><button aria-label="關閉提醒" className="float-right size-11 rounded-lg text-2xl text-muted" onClick={() => close()}>×</button>
+  return active && allowed ? (
+    <aside role="status" aria-labelledby="session-reminder-heading" className="fixed right-4 top-20 z-[70] w-[min(24rem,calc(100%-2rem))] rounded-lg border border-border bg-paper p-5 text-ink shadow-lift">
+      <button aria-label="關閉提醒" className="float-right size-11 rounded-lg text-2xl text-muted" onClick={() => close()}>×</button>
         <p className="font-bold text-forest">{begun(active) ? '場次已開始' : `還有 ${Math.max(1, Math.ceil((Date.parse(active.session.starts_at)-now)/60000))} 分鐘`}</p>
         <h2 id="session-reminder-heading" className="mt-3 text-2xl font-bold">{subject(active)}{begun(active) ? '已開始' : '快開始了'}</h2>
         <div className="my-5 rounded-lg bg-cream p-4"><p className="font-bold">{active.session.title}</p><p className="text-sm text-muted">{formatSessionRange(active.session.starts_at, active.session.ends_at, timeZone)}</p></div>
@@ -133,7 +151,6 @@ export function SessionReminder() {
         <div className="mt-6 flex flex-wrap gap-3"><button className="min-h-11 rounded-lg bg-forest px-5 py-2 font-bold text-white" onClick={() => enter(active)}>{begun(active) ? '進入房間' : '進入等候區'}</button>{!begun(active) && <button className="min-h-11 rounded-lg border border-border px-5 py-2" onClick={() => close(true)}>稍後提醒</button>}</div>
         <label className="mt-5 flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={sound} className="size-4 accent-forest" onChange={event => { const value = event.target.checked; setSound(value); soundEnabled.current = value; try { localStorage.setItem(soundKey,value ? 'on' : 'off'); } catch { /* Memory preference remains. */ } }} />提醒時播放提示音</label>
         {audioMessage && <p role="status" className="mt-2 text-xs text-muted">{audioMessage}</p>}
-      </>}
-    </dialog>
-  </>;
+    </aside>
+  ) : null;
 }

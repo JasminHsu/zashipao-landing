@@ -12,6 +12,12 @@ type TimeZoneState = {
 };
 const TimeZoneContext = createContext<TimeZoneState | null>(null);
 
+function metadataTimeZone(metadata: unknown) {
+  if (!metadata || typeof metadata !== "object") return null;
+  const value = (metadata as Record<string, unknown>).time_zone;
+  return typeof value === "string" && isValidTimeZone(value) ? value : null;
+}
+
 export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [deviceZone, setDeviceZone] = useState("UTC");
@@ -30,13 +36,12 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     setDeviceZone(deviceTimeZone());
     setReady(true);
-    const load = async (id: string | null, ticket: number) => {
+    const load = async (id: string | null, ticket: number, fallbackZone: string | null) => {
       try {
         if (!id) return;
-        const { data, error } = await client.from("user_preferences").select("time_zone").eq("user_id", id).maybeSingle();
+        const { data } = await client.from("user_preferences").select("time_zone").eq("user_id", id).maybeSingle();
         if (!alive || ticket !== generation.current) return;
-        if (error) throw error;
-        const zone = data?.time_zone;
+        const zone = data?.time_zone ?? fallbackZone;
         if (zone != null && !isValidTimeZone(zone)) throw new Error("INVALID_TIME_ZONE");
         setManualZone(zone ?? null);
       } catch {
@@ -55,7 +60,8 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
       setSaving(false); setLoading(true); setManualZone(null); setError("");
       clearTimeout(timer);
       // Defer database access until the auth callback has released its lock.
-      timer = setTimeout(() => { void load(id, ticket); }, 0);
+      const fallbackZone = metadataTimeZone(session?.user.user_metadata);
+      timer = setTimeout(() => { void load(id, ticket, fallbackZone); }, 0);
     });
     return () => { alive = false; ++generation.current; clearTimeout(timer); subscription.unsubscribe(); };
   }, []);
@@ -73,9 +79,12 @@ export function TimeZoneProvider({ children }: { children: React.ReactNode }) {
       const { data: { user }, error: authError } = await client.auth.getUser();
       if (ticket !== generation.current) return;
       if (authError || user?.id !== id) throw new Error("AUTH_CHANGED");
-      const { error } = await client.from("user_preferences").upsert({ user_id: id, time_zone: zone }, { onConflict: "user_id" });
+      const { error: metadataError } = await client.auth.updateUser({ data: { time_zone: zone } });
       if (ticket !== generation.current) return;
-      if (error) throw error;
+      if (metadataError) throw metadataError;
+      // Keep the dedicated preference table in sync when that migration exists.
+      await client.from("user_preferences").upsert({ user_id: id, time_zone: zone }, { onConflict: "user_id" });
+      if (ticket !== generation.current) return;
       setManualZone(zone);
     } catch {
       if (ticket === generation.current) setError("時區未儲存，已保留原設定，請稍後再試。");
