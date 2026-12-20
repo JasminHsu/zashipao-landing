@@ -39,10 +39,10 @@ test('existing ongoing bookings also enter through the waiting bridge, even when
  const r = render({ bookings: { session: 'booking' } }, { full: true, startsAt: new Date(Date.now()-60000).toISOString(), endsAt: new Date(Date.now()+60000).toISOString() });
  assert.equal(r.children[1].href, '/sessions/waiting/session');
 });
-test('homepage signed-out action opens the protected booking page without reserving', () => {
+test('signed-out action opens login and preserves the protected booking page', () => {
  const calls=[];
  const action=render({bookings:{},signedOut:true},{signedOutHref:'/sessions/book?session=session',upcomingLabel:'預約這場 ↗'},calls);
- assert.equal(action.href,'/sessions/book?session=session');
+ assert.equal(action.href,'/login?next=%2Fsessions%2Fbook%3Fsession%3Dsession');
  assert.equal(action.children,'預約這場 ↗');
  assert.equal(calls.length,0);
  assert.equal(render({bookings:{},signedOut:true},{full:true,signedOutHref:'/sessions/book?session=session'}).disabled,true);

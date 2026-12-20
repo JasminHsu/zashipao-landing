@@ -175,7 +175,7 @@ export function AuthCard({ mode }: AuthCardProps) {
 
               {googleAuthEnabled ? <>
                 <button type="button" disabled={busy} className="w-full rounded-lg border border-border bg-paper px-5 py-3 text-base font-bold text-ink hover:bg-cream disabled:opacity-50" onClick={() => void handleGoogle()}>
-                  使用 Google 繼續
+                  {isSignup ? "使用 Google 帳號加入" : "使用 Google 帳號登入"}
                 </button>
                 <div className="flex items-center gap-3 text-xs text-light"><span className="h-px flex-1 bg-border" /><span>或使用 Email</span><span className="h-px flex-1 bg-border" /></div>
               </> : null}
