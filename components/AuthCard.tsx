@@ -35,12 +35,15 @@ const copy = {
   }
 };
 
+const googleAuthEnabled = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === "true";
+
 export function AuthCard({ mode }: AuthCardProps) {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [nextPath, setNextPath] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has('next')) setNextPath(authRedirect(params.get('next')));
@@ -50,6 +53,27 @@ export function AuthCard({ mode }: AuthCardProps) {
   }, []);
   const current = copy[mode];
   const isSignup = mode === "signup";
+
+  async function handleGoogle() {
+    if (busy) return;
+    setMessage(''); setFailed(false);
+    if (isSignup && !termsAccepted) {
+      setFailed(true); setMessage('請先確認已年滿 18 歲，並同意使用條款與隱私政策。'); return;
+    }
+    setBusy(true);
+    try {
+      if (termsAccepted) {
+        document.cookie = 'zashipao_oauth_terms=accepted; Path=/; Max-Age=600; SameSite=Lax; Secure';
+      }
+      const { error } = await browserAuth().auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/auth/callback?provider=google&next=${encodeURIComponent(nextPath ?? '/my-sessions')}` }
+      });
+      if (error) { setFailed(true); setMessage('目前無法使用 Google 登入，請改用 Email 或稍後再試。'); setBusy(false); }
+    } catch {
+      setFailed(true); setMessage('Google 登入連線失敗，請檢查網路後重試。'); setBusy(false);
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,6 +119,25 @@ export function AuthCard({ mode }: AuthCardProps) {
     finally { setBusy(false); }
   }
 
+  const termsConfirmation = isSignup ? (
+    <label className="flex items-start gap-3 rounded-lg border border-border bg-cream px-4 py-3 text-sm leading-6 text-muted">
+      <input
+        type="checkbox"
+        name="ageAndTermsConfirmed"
+        required
+        checked={termsAccepted}
+        onChange={event => setTermsAccepted(event.target.checked)}
+        className="mt-1 size-4 shrink-0 accent-forest"
+      />
+      <span>
+        我確認已年滿 18 歲，並同意{' '}
+        <Link href="/terms" className="font-bold text-forest underline underline-offset-2">使用條款</Link>
+        {' '}與{' '}
+        <Link href="/privacy" className="font-bold text-forest underline underline-offset-2">隱私政策</Link>。
+      </span>
+    </label>
+  ) : null;
+
   return (
     <main className="min-h-screen bg-paper">
       <div className="mx-auto grid min-h-screen max-w-6xl grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-x-10 px-[6%] py-8 max-[900px]:grid-cols-1 max-[900px]:gap-8">
@@ -123,11 +166,20 @@ export function AuthCard({ mode }: AuthCardProps) {
             <div className="mb-7">
               <div className="mb-2 text-xs font-bold uppercase tracking-[.1em] text-terracotta">{current.eyebrow}</div>
               <h2 className="mb-2 text-3xl font-black tracking-normal">{current.title}</h2>
-              <p className="text-sm leading-[1.7] text-muted">{current.subtitle}</p>
-              {nextPath ? <p className="mt-4 rounded-xl bg-terracotta-lt px-4 py-3 text-sm font-semibold text-terracotta">{isSignup ? "建立帳號後，繼續預約這場次。" : "請先登入，再加入這場次。"}</p> : null}
+              <p className="text-sm leading-[1.7] text-muted">{googleAuthEnabled && isSignup ? '用 Google 或 Email 建立帳號，開始安排你的雜事時間。' : current.subtitle}</p>
+              {nextPath ? <p className="mt-4 rounded-xl bg-terracotta-lt px-4 py-3 text-sm font-semibold text-terracotta">{isSignup ? "建立帳號後，繼續預約這場次。" : "登入後會帶你回來繼續預約；還沒有帳號，可以免費加入。"}</p> : null}
             </div>
 
             <form className="space-y-4" onSubmit={handleSubmit}>
+              {googleAuthEnabled ? termsConfirmation : null}
+
+              {googleAuthEnabled ? <>
+                <button type="button" disabled={busy} className="w-full rounded-lg border border-border bg-paper px-5 py-3 text-base font-bold text-ink hover:bg-cream disabled:opacity-50" onClick={() => void handleGoogle()}>
+                  使用 Google 繼續
+                </button>
+                <div className="flex items-center gap-3 text-xs text-light"><span className="h-px flex-1 bg-border" /><span>或使用 Email</span><span className="h-px flex-1 bg-border" /></div>
+              </> : null}
+
               {isSignup ? <label className="block"><span className="mb-1.5 block text-sm font-semibold text-ink">暱稱（選填）</span><input name="nickname" autoComplete="nickname" placeholder="例如：小晴" className="w-full rounded-xl border-[1.5px] border-border bg-cream px-4 py-3 text-base" /><span className="mt-2 block text-xs text-muted">同場夥伴會看到這個名字。也可以之後在等候區設定。</span></label> : null}
               <label className="block">
                 <span className="mb-1.5 block text-sm font-semibold text-ink">Email</span>
@@ -157,22 +209,7 @@ export function AuthCard({ mode }: AuthCardProps) {
                 />
               ) : null}
 
-              {isSignup ? (
-                <label className="flex items-start gap-3 rounded-lg border border-border bg-cream px-4 py-3 text-sm leading-6 text-muted">
-                  <input
-                    type="checkbox"
-                    name="ageAndTermsConfirmed"
-                    required
-                    className="mt-1 size-4 shrink-0 accent-forest"
-                  />
-                  <span>
-                    我確認已年滿 18 歲，並同意{' '}
-                    <Link href="/terms" className="font-bold text-forest underline underline-offset-2">使用條款</Link>
-                    {' '}與{' '}
-                    <Link href="/privacy" className="font-bold text-forest underline underline-offset-2">隱私政策</Link>。
-                  </span>
-                </label>
-              ) : null}
+              {!googleAuthEnabled ? termsConfirmation : null}
 
               {!isSignup ? <div className="text-right"><Link href="/forgot-password" className="text-sm font-semibold text-terracotta">忘記密碼？</Link></div> : null}
               <button

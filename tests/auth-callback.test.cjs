@@ -4,19 +4,26 @@ const fs = require('node:fs'), vm = require('node:vm'), ts = require('typescript
 function compile(path) { return ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText; }
 const helpers = {};
 vm.runInNewContext(compile('lib/authRedirect.ts'), { exports: helpers });
-function setup(mode = 'ok') {
+function setup(mode = 'ok', userMetadata = {}) {
   const exports = {}, calls = [];
   const redirect = url => ({ url: String(url), headers: new Map(), cookies: { values: [], set(...args) { this.values.push(args.length === 1 ? args[0] : { name: args[0], value: args[1] }); }, getAll() { return this.values; } } });
   vm.runInNewContext(compile('app/auth/callback/route.ts'), { exports, URL, process: { env: { NEXT_PUBLIC_SITE_URL: 'https://preview.example.com' } }, require: name => ({
     '@/lib/authRedirect': helpers,
     'next/server': { NextResponse: { redirect } },
-    '@supabase/ssr': { createServerClient: (url, key, { cookies }) => ({ auth: { exchangeCodeForSession: async code => {
-      calls.push(code); if (mode === 'throw') throw Error('network');
-      cookies.setAll([{ name: 'session', value: mode === 'ok' ? 'session-value' : '', options: {} }]);
-      return { error: mode === 'error' ? { message: 'expired' } : null };
-    } } }) }
+    '@supabase/ssr': { createServerClient: (url, key, { cookies }) => ({ auth: {
+      exchangeCodeForSession: async code => {
+        calls.push(code); if (mode === 'throw') throw Error('network');
+        cookies.setAll([{ name: 'session', value: mode === 'ok' ? 'session-value' : '', options: {} }]);
+        return { error: mode === 'error' ? { message: 'expired' } : null };
+      },
+      getUser: async () => ({ data: { user: { user_metadata: userMetadata } } }),
+      updateUser: async value => { calls.push(value); return { error: null }; }
+    } }) }
   })[name] });
-  return { calls, run: query => exports.GET({ nextUrl: new URL('https://preview.example.com/auth/callback' + query), cookies: { getAll: () => [] } }) };
+  return { calls, run: (query, termsCookie) => exports.GET({
+    nextUrl: new URL('https://preview.example.com/auth/callback' + query),
+    cookies: { getAll: () => [], get: name => name === 'zashipao_oauth_terms' && termsCookie ? { value: termsCookie } : undefined }
+  }) };
 }
 test('recovery exchange preserves session cookies and target', async () => {
  const f = setup(); const r = await f.run('?code=test&next=/reset-password');
@@ -42,4 +49,21 @@ test('untrusted next values cannot redirect outside the site', async () => {
   assert.equal(r.url, 'https://preview.example.com/my-sessions');
  }
  assert.equal(helpers.authRedirect('/sessions/book?session=abc'), '/sessions/book?session=abc');
+});
+test('new Google users must confirm age and terms before continuing', async () => {
+ const f = setup();
+ const consent = await f.run('?code=test&provider=google&next=' + encodeURIComponent('/sessions/book?session=abc'));
+ assert.equal(consent.url, 'https://preview.example.com/auth/consent?next=%2Fsessions%2Fbook%3Fsession%3Dabc');
+
+ const accepted = setup();
+ const target = await accepted.run('?code=test&provider=google&next=/my-sessions', 'accepted');
+ assert.equal(target.url, 'https://preview.example.com/my-sessions');
+ assert.equal(accepted.calls[1].data.age_confirmed, true);
+ assert.ok(accepted.calls[1].data.terms_accepted_at);
+});
+test('returning Google users do not need to confirm terms again', async () => {
+ const f = setup('ok', { age_confirmed: true, terms_accepted_at: '2026-12-19T00:00:00.000Z' });
+ const r = await f.run('?code=test&provider=google&next=/tasks');
+ assert.equal(r.url, 'https://preview.example.com/tasks');
+ assert.equal(f.calls.length, 1);
 });
