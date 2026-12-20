@@ -167,7 +167,6 @@ export function AuthCard({ mode }: AuthCardProps) {
               <div className="mb-2 text-xs font-bold uppercase tracking-[.1em] text-terracotta">{current.eyebrow}</div>
               <h2 className="mb-2 text-3xl font-black tracking-normal">{current.title}</h2>
               <p className="text-sm leading-[1.7] text-muted">{googleAuthEnabled && isSignup ? '用 Google 或 Email 建立帳號，開始安排你的雜事時間。' : current.subtitle}</p>
-              {nextPath ? <p className="mt-4 rounded-xl bg-terracotta-lt px-4 py-3 text-sm font-semibold text-terracotta">{isSignup ? "建立帳號後，繼續預約這場次。" : "登入後會帶你回來繼續預約；還沒有帳號，可以免費加入。"}</p> : null}
             </div>
 
             <form className="space-y-4" onSubmit={handleSubmit}>
