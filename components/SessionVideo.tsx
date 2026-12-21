@@ -13,7 +13,6 @@ import { Room, Track, LocalVideoTrack } from 'livekit-client';
 import '@livekit/components-styles';
 import type { VideoCaptureOptions } from 'livekit-client';
 import { videoRequest } from '@/lib/videoRequest';
-import { shouldWarnAttendanceUnavailable } from '@/lib/attendanceStatus';
 
 function VideoTiles({ hostId }: { hostId?: string | null }) {
   const { cameraTrack } = useLocalParticipant();
@@ -48,7 +47,6 @@ export function SessionVideo({ sessionId, saving = false, hostId, phase }: { ses
   }, [sessionId]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [attendanceUnavailable, setAttendanceUnavailable] = useState(false);
   const [room] = useState(() => new Room({ adaptiveStream: true, dynacast: true }));
   const request = useRef<AbortController | null>(null);
   const active = useRef(true);
@@ -61,14 +59,11 @@ export function SessionVideo({ sessionId, saving = false, hostId, phase }: { ses
   useEffect(() => {
     if (!credentials) return;
     let stopped = false, checking = false;
-    const connectedAt = Date.now();
     const controller = new AbortController();
-    setAttendanceUnavailable(false);
     const check = async () => {
       if (checking) return; checking = true;
       try {
-        const result = await videoRequest(sessionId, 'check', controller.signal);
-        if (!stopped) setAttendanceUnavailable(shouldWarnAttendanceUnavailable(result.attendance, connectedAt));
+        await videoRequest(sessionId, 'check', controller.signal);
       }
       catch { if (!stopped) { void room.disconnect(true); setCredentials(null); setError('無法確認場次資格，影音已中斷。請重新連線。'); } }
       finally { checking = false; }
@@ -80,7 +75,7 @@ export function SessionVideo({ sessionId, saving = false, hostId, phase }: { ses
   }, [credentials, room, sessionId]);
   const connect = useCallback(async () => {
       if (request.current || !preference) return;
-      const controller = new AbortController(); request.current = controller; setPending(true); setError(''); setAttendanceUnavailable(false);
+      const controller = new AbortController(); request.current = controller; setPending(true); setError('');
       try {
         let options: boolean | VideoCaptureOptions = preference.enabled;
         if (preference.enabled && preference.blur) {
@@ -103,10 +98,9 @@ export function SessionVideo({ sessionId, saving = false, hostId, phase }: { ses
   }, [connect, preference]);
   return <section className="room-video min-w-0 text-paper" aria-label="同場視訊">
     <h2 className="sr-only">同場視訊</h2>
-    {attendanceUnavailable ? <p role="status" className="mb-3 text-sm text-paper/80">參與時數暫時無法記錄；仍可繼續共做。</p> : null}
     {error ? <p role="alert" className="mb-3 rounded-lg border border-coral p-3 text-sm text-paper">{error}</p> : null}
     {credentials ? <div data-lk-theme="default" className="room-connection rounded-lg"><LiveKitRoom room={room} token={credentials.token} serverUrl={credentials.serverUrl} connect audio={false} video={capture}
-      onDisconnected={() => { if (active.current) { setCredentials(null); setError('影音已離線。若在其他分頁連線，同帳號只會保留一個影音連線。'); } }}
+      onDisconnected={() => { if (active.current) { setCredentials(null); setError('連線已中斷，請按「重新連線」回到房間。'); } }}
       onError={() => setError('影音連線發生問題，請檢查網路後重新連線。')}
       onMediaDeviceFailure={() => setError('無法使用鏡頭或麥克風，請確認瀏覽器權限與裝置。仍可觀看其他人。')}>
       <VideoTiles hostId={hostId} />

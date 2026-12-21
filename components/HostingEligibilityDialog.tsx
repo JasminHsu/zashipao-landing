@@ -39,7 +39,7 @@ export function HostingEligibilityDialog({ count, onClose, onChoose }: { count: 
     <h2 ref={heading} tabIndex={-1} id="hosting-title" className={styles.title}>{progress === 0 ? '參加滿 5 場，就能自己開房' : progress < 5 ? `再累積 ${5-progress} 場，就能自己開房` : '正在確認你的開房資格'}</h2>
     <div className={styles.progressLabel}><span>已累積場次</span><strong>{progress} / 5 場</strong></div>
     <div className={styles.track} role="progressbar" aria-label="開房合格場次" aria-valuemin={0} aria-valuemax={5} aria-valuenow={progress}><div style={{ width: `${progress * 20}%` }}/></div>
-    <p id="hosting-description" className={styles.description}>每場實際參與滿 <strong>40 分鐘</strong>，就能累積 1 場。<br/>提前預約或中途加入都算。</p>
+    <p id="hosting-description" className={styles.description}>每場從首次加入到最後離開達 <strong>40 分鐘</strong>，就能累積 1 場。<br/>中途離開後重新加入也不受影響。</p>
     <button type="button" className={styles.cta} onClick={onChoose}>挑一場參加</button>
   </dialog>;
 }

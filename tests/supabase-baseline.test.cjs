@@ -23,7 +23,8 @@ assert.deepEqual(
   fs.readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort(),
   [
     '202612190001_production_schema_baseline.sql',
-    '202612190002_production_privileges_baseline.sql'
+    '202612190002_production_privileges_baseline.sql',
+    '202612200001_attendance_span_eligibility.sql'
   ],
   'active migration history must start at the production baseline'
 );

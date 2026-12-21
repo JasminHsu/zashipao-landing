@@ -57,7 +57,7 @@ export default function PrivacyPage() {
           <ul className="list-disc space-y-3 pl-5">
             <li><strong className="text-ink">帳號資料：</strong>電子郵件、暱稱、使用者識別碼、登入與帳號狀態。密碼由 Supabase 驗證系統處理，我們不保存可讀取的明文密碼。</li>
             <li><strong className="text-ink">你建立的內容：</strong>待辦、備註、重複設定、時區、預約、場次回顧與你傳送的房間聊天訊息。</li>
-            <li><strong className="text-ink">場次與參與紀錄：</strong>預約、加入及離開時間、實際參與秒數、房間識別碼與開房資格紀錄。</li>
+            <li><strong className="text-ink">場次與參與紀錄：</strong>預約、場次參與狀態，以及提供開房資格功能所需的紀錄。</li>
             <li><strong className="text-ink">影音與裝置權限：</strong>進入房間時，瀏覽器會依你的選擇使用攝影機與麥克風，傳輸即時影音。</li>
             <li><strong className="text-ink">技術資料：</strong>IP 位址、瀏覽器與裝置類型、請求時間、錯誤與安全紀錄。這些資料可能由代管服務商自動產生。</li>
             <li><strong className="text-ink">聯絡紀錄：</strong>你向我們提出問題、回報或權利請求時提供的內容。</li>
@@ -69,7 +69,7 @@ export default function PrivacyPage() {
           <p>我們僅在提供與維護服務所需的範圍內使用資料，包括：</p>
           <ul className="list-disc space-y-2 pl-5">
             <li>建立帳號、驗證身分及保存個人設定。</li>
-            <li>提供待辦、預約、即時影音、聊天、參與時數與開房資格功能。</li>
+            <li>提供待辦、預約、即時影音、聊天及開房資格功能。</li>
             <li>維護服務安全、防止濫用、排除錯誤及處理客服請求。</li>
             <li>以彙整或去識別方式了解功能使用情況並改善產品。</li>
             <li>履行法令義務，或保護使用者與服務的權利及安全。</li>
