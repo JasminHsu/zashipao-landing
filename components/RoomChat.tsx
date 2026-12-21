@@ -6,6 +6,7 @@ import { useConnectionState } from '@livekit/components-react';
 import { browserAuth } from '@/lib/supabase/browser';
 
 type Message = { id: string; name: string; text: string; own?: boolean };
+const chatEmojis = ['😀', '😄', '😂', '😊', '🥰', '😍', '👍', '👏', '🙌', '💪', '🙏', '✨', '🎉', '🔥', '💡', '✅', '❤️', '🌱'];
 
 export function RoomChatPanel({ messages, send, connected = true, preview = false, loadError = false }: {
   messages: Message[]; send: (text: string) => Promise<unknown>; connected?: boolean; preview?: boolean; loadError?: boolean;
@@ -18,10 +19,40 @@ export function RoomChatPanel({ messages, send, connected = true, preview = fals
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const lock = useRef(false);
   const composing = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const draftInput = useRef<HTMLTextAreaElement>(null);
+  const emojiMenu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (!emojiMenu.current?.contains(event.target as Node)) setEmojiOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setEmojiOpen(false); draftInput.current?.focus(); }
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [emojiOpen]);
+  const insertEmoji = (emoji: string) => {
+    const input = draftInput.current;
+    const start = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? draft.length;
+    const next = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
+    if (next.length > 500) return;
+    setDraft(next);
+    requestAnimationFrame(() => {
+      input?.focus();
+      input?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
   useEffect(() => {
     if (open) {
       setSeen(messages.length);
@@ -53,7 +84,13 @@ export function RoomChatPanel({ messages, send, connected = true, preview = fals
       }}>
         <label htmlFor="room-chat-draft" className="sr-only">輸入聊天訊息</label>
         <div className="flex items-end gap-2">
-        <textarea id="room-chat-draft" value={draft} onChange={event => setDraft(event.target.value)}
+        <div ref={emojiMenu} className="relative shrink-0">
+          <button type="button" aria-label="加入 emoji" title="加入 emoji" aria-haspopup="menu" aria-expanded={emojiOpen} aria-controls="room-chat-emoji-menu" disabled={sending} onClick={() => setEmojiOpen(value => !value)} className="flex size-11 items-center justify-center rounded-lg border border-border bg-cream text-xl text-ink hover:bg-cream-d disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">☺</button>
+          {emojiOpen ? <div id="room-chat-emoji-menu" role="menu" aria-label="選擇 emoji" className="absolute bottom-full left-0 z-20 mb-2 grid w-[236px] grid-cols-6 gap-1 rounded-lg border border-border bg-paper p-2 shadow-lift">
+            {chatEmojis.map(emoji => <button key={emoji} type="button" role="menuitem" aria-label={`加入 ${emoji}`} onClick={() => insertEmoji(emoji)} className="flex size-9 items-center justify-center rounded-lg text-xl hover:bg-cream focus-visible:outline focus-visible:outline-2 focus-visible:outline-terracotta">{emoji}</button>)}
+          </div> : null}
+        </div>
+        <textarea ref={draftInput} id="room-chat-draft" value={draft} onChange={event => setDraft(event.target.value)}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={() => { composing.current = false; }}
           onKeyDown={event => {

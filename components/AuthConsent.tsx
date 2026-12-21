@@ -35,8 +35,7 @@ export function AuthConsent() {
       <div className="mx-auto max-w-6xl"><Logo /></div>
       <section className="mx-auto mt-20 w-full max-w-[460px] rounded-lg border border-border bg-paper p-8 shadow-lift max-[520px]:p-6">
         <div className="mb-2 text-xs font-bold uppercase tracking-[.1em] text-terracotta">最後一步</div>
-        <h1 className="mb-3 text-3xl font-black tracking-normal">確認使用資格</h1>
-        <p className="mb-6 text-sm leading-[1.7] text-muted">確認後，就會帶你回到剛才的頁面。</p>
+        <h1 className="mb-6 text-3xl font-black tracking-normal">確認使用資格</h1>
         <label className="flex items-start gap-3 rounded-lg border border-border bg-cream px-4 py-3 text-sm leading-6 text-muted">
           <input
             type="checkbox"

@@ -5,7 +5,7 @@ export const timeZoneOptions = [
   { value: "America/New_York", label: "Eastern Time" },
   { value: "Asia/Taipei", label: "Taiwan Time" },
   { value: "Europe/London", label: "United Kingdom Time" },
-  { value: "UTC", label: "UTC" }
+  { value: "UTC", label: "Coordinated Universal Time" }
 ] as const;
 
 export function deviceTimeZone() {

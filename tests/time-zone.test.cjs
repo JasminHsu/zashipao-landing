@@ -9,7 +9,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/timeZone.ts', 'utf8')
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
 }).outputText, { exports: exportsObject, Intl, Date });
 
-const { formatSessionDate, formatSessionRange, timeZoneAbbreviation } = exportsObject;
+const { formatSessionDate, formatSessionRange, timeZoneAbbreviation, timeZoneOptions } = exportsObject;
 const start = '2026-12-02T12:00:00+08:00';
 const end = '2026-12-02T12:50:00+08:00';
 
@@ -26,4 +26,8 @@ test('session range includes the selected zone abbreviation', () => {
 test('abbreviation reflects daylight saving time', () => {
   assert.equal(timeZoneAbbreviation('America/Los_Angeles', '2026-01-15T12:00:00Z'), 'PST');
   assert.equal(timeZoneAbbreviation('America/Los_Angeles', '2026-07-15T12:00:00Z'), 'PDT');
+});
+
+test('UTC option uses a descriptive name instead of repeating its abbreviation', () => {
+  assert.equal(timeZoneOptions.find(option => option.value === 'UTC').label, 'Coordinated Universal Time');
 });

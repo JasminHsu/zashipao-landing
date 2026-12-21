@@ -13,6 +13,7 @@ import { Room, Track, LocalVideoTrack } from 'livekit-client';
 import '@livekit/components-styles';
 import type { VideoCaptureOptions } from 'livekit-client';
 import { videoRequest } from '@/lib/videoRequest';
+import { shouldWarnAttendanceUnavailable } from '@/lib/attendanceStatus';
 
 function VideoTiles({ hostId }: { hostId?: string | null }) {
   const { cameraTrack } = useLocalParticipant();
@@ -60,20 +61,26 @@ export function SessionVideo({ sessionId, saving = false, hostId, phase }: { ses
   useEffect(() => {
     if (!credentials) return;
     let stopped = false, checking = false;
+    const connectedAt = Date.now();
     const controller = new AbortController();
+    setAttendanceUnavailable(false);
     const check = async () => {
       if (checking) return; checking = true;
-      try { const result = await videoRequest(sessionId, 'check', controller.signal); if (!stopped) setAttendanceUnavailable(result.attendance === 'unavailable'); }
+      try {
+        const result = await videoRequest(sessionId, 'check', controller.signal);
+        if (!stopped) setAttendanceUnavailable(shouldWarnAttendanceUnavailable(result.attendance, connectedAt));
+      }
       catch { if (!stopped) { void room.disconnect(true); setCredentials(null); setError('無法確認場次資格，影音已中斷。請重新連線。'); } }
       finally { checking = false; }
     };
+    const firstCheck = window.setTimeout(check, 5000);
     const timer = window.setInterval(check, 15000);
     window.addEventListener('focus', check);
-    return () => { stopped = true; controller.abort(); clearInterval(timer); window.removeEventListener('focus', check); };
+    return () => { stopped = true; controller.abort(); clearTimeout(firstCheck); clearInterval(timer); window.removeEventListener('focus', check); };
   }, [credentials, room, sessionId]);
   const connect = useCallback(async () => {
       if (request.current || !preference) return;
-      const controller = new AbortController(); request.current = controller; setPending(true); setError('');
+      const controller = new AbortController(); request.current = controller; setPending(true); setError(''); setAttendanceUnavailable(false);
       try {
         let options: boolean | VideoCaptureOptions = preference.enabled;
         if (preference.enabled && preference.blur) {
