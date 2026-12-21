@@ -3,10 +3,10 @@ const {PGlite}=require(process.env.PGLITE_MODULE||'@electric-sql/pglite');
 const fs=require('node:fs'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
 (async()=>{const db=new PGlite();const q=(s,p=[])=>db.query(s,p);try{
 await db.exec(fs.readFileSync('tests/fixtures/hosting-base.sql','utf8'));
-for(const file of ['202611230001_guided_rooms.sql','202611230002_host_fallback.sql'])await db.exec(fs.readFileSync('supabase/migrations/'+file,'utf8'));
+for(const file of ['202611230001_guided_rooms.sql','202611230002_host_fallback.sql'])await db.exec(fs.readFileSync('supabase/migrations_legacy_pre_baseline/'+file,'utf8'));
 await db.exec(`create function public.book_session(p_session_id uuid,p_task_ids bigint[]) returns uuid language plpgsql as $$ declare b uuid; begin insert into public.bookings(user_id,session_id) values(auth.uid(),p_session_id) returning id into b;return b;end $$;
 create function public.cancel_booking(p_booking_id uuid) returns void language plpgsql as $$ declare v_user uuid:=auth.uid();v_session public.sessions%rowtype;begin select s.* into v_session from sessions s join bookings b on b.session_id=s.id where b.id=p_booking_id;if v_session.starts_at <= clock_timestamp() then raise exception 'SESSION_STARTED';end if;delete from bookings where id=p_booking_id and user_id=v_user;end $$;`);
-await db.exec(fs.readFileSync('supabase/migrations/202612050002_creator_session_management.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations_legacy_pre_baseline/202612050002_creator_session_management.sql','utf8'));
 const u=randomUUID(),o=randomUUID();await q('insert into auth.users(id) values($1),($2)',[u,o]);await q('insert into hosting_eligibility(user_id) values($1)',[u]);
 const login=id=>q("select set_config('request.jwt.claim.sub',$1,false)",[id]);await login(u);
 const make=async(day,kind='hosted')=>(await q("select create_guided_session($1,date_trunc('day',now())+($2::int * interval '1 day'),'{}','test') as id",[kind,day])).rows[0].id;

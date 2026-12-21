@@ -3,7 +3,7 @@ const {PGlite}=require(process.env.PGLITE_MODULE || '@electric-sql/pglite');cons
 (async()=>{const db=new PGlite();const q=async(s,p=[]) => (await db.query(s,p)).rows;try{
 await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;`);
 await db.exec(fs.readFileSync(process.env.CHAT_BASE_SCHEMA,'utf8').split('\n').filter(l=>!l.startsWith('\\')).join('\n'));
-await db.exec(fs.readFileSync('supabase/migrations/202611300001_room_chat.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations_legacy_pre_baseline/202611300001_room_chat.sql','utf8'));
 await db.exec('set search_path=public');
 const u=randomUUID(),o=randomUUID(),s=randomUUID(),m=randomUUID();
 await q(`insert into auth.users(id,raw_user_meta_data) values($1,'{"nickname":"Test"}'),($2,'{}')`,[u,o]);

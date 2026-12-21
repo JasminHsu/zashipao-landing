@@ -12,7 +12,7 @@ const {randomUUID}=require('node:crypto');
  function check(actual,expected,label){assert.deepEqual(actual,expected,label);console.log('PASS',label);checks++;}
  try {
  await db.exec(fs.readFileSync('tests/fixtures/hosting-base.sql','utf8'));
- for(const name of ['202611230001_guided_rooms.sql','202611230002_host_fallback.sql','202611230003_attendance_release_gate.sql','202611230004_attendance_events.sql','202611290001_hosting_email_worker.sql'])await db.exec(fs.readFileSync(`supabase/migrations/${name}`,'utf8'));
+ for(const name of ['202611230001_guided_rooms.sql','202611230002_host_fallback.sql','202611230003_attendance_release_gate.sql','202611230004_attendance_events.sql','202611290001_hosting_email_worker.sql'])await db.exec(fs.readFileSync(`supabase/migrations_legacy_pre_baseline/${name}`,'utf8'));
  console.log('PASS migrations on minimal fixture');checks++;
  const user=randomUUID(), other=randomUUID();
  await q("insert into auth.users(id,email,email_confirmed_at) values($1,'test@example.invalid',now()),($2,'other@example.invalid',now())",[user,other]);

@@ -3,8 +3,8 @@ const {PGlite}=require(process.env.PGLITE_MODULE || '@electric-sql/pglite');cons
 (async()=>{const db=new PGlite();const q=async(s,p=[]) => (await db.query(s,p)).rows;try{
 await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_user_meta_data jsonb);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;`);
 await db.exec(fs.readFileSync(process.env.CHAT_BASE_SCHEMA,'utf8').split('\n').filter(l=>!l.startsWith('\\')).join('\n'));
-await db.exec(fs.readFileSync('supabase/migrations/202611230001_guided_rooms.sql','utf8'));
-await db.exec(fs.readFileSync('supabase/migrations/202612030002_optional_booking_tasks.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations_legacy_pre_baseline/202611230001_guided_rooms.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations_legacy_pre_baseline/202612030002_optional_booking_tasks.sql','utf8'));
 await db.exec('set search_path=public');
 const u=randomUUID(),o=randomUUID();
 await q('insert into auth.users(id) values($1),($2)',[u,o]);
