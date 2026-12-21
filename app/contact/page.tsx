@@ -11,9 +11,8 @@ export default function ContactPage() {
         <section className="mt-8 rounded-lg border border-border bg-paper p-6 sm:p-10">
           <h1 className="text-3xl font-black">聯絡我們</h1>
           <p className="mt-4 leading-relaxed text-muted">使用雜事房時遇到問題、有功能建議，或想申請刪除帳號，都可以寫信給我們。</p>
-          <a className="mt-6 inline-flex min-h-11 max-w-full items-center rounded-full bg-terracotta px-6 py-3 font-bold text-white focus-visible:outline-forest" href="mailto:steph4mat@gmail.com?subject=%E9%9B%9C%E4%BA%8B%E6%88%BF%E4%BD%BF%E7%94%A8%E5%8D%94%E5%8A%A9">寫信給雜事房</a>
-          <p className="mt-3 break-all text-sm text-muted">steph4mat@gmail.com</p>
-          <p className="mt-2 text-sm leading-relaxed text-muted">按鈕會開啟你的郵件程式；若沒有開啟，也可以複製上方信箱自行寄信。</p>
+          <a className="mt-6 inline-flex min-h-11 max-w-full items-center rounded-full bg-terracotta px-6 py-3 font-bold text-white focus-visible:outline-forest" href="mailto:zashipao@gmail.com?subject=%E9%9B%9C%E4%BA%8B%E6%88%BF%E4%BD%BF%E7%94%A8%E5%8D%94%E5%8A%A9">寫信給雜事房</a>
+          <p className="mt-3 break-all text-sm text-muted">zashipao@gmail.com</p>
           <h2 className="mt-8 text-lg font-bold">來信時可以提供</h2>
           <ul className="mt-3 list-disc space-y-2 pl-5 leading-relaxed text-muted">
             <li>遇到問題的頁面、操作步驟與發生時間。</li>

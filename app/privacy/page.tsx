@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: '了解雜事房如何蒐集、使用、保存與保護你的個人資料。',
 };
 
-const contactEmail = 'steph4mat@gmail.com';
+const contactEmail = 'zashipao@gmail.com';
 
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="border-t border-ink/20 py-6 first:border-t-0 first:pt-0">
